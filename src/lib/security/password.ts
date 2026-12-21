@@ -42,11 +42,11 @@ export function verifyPassword(password: string, storedHash: string): boolean {
 }
 
 export function isValidLoginId(loginId: string): boolean {
-  return /^[A-Za-z0-9_-]{3,32}$/.test(loginId);
+  return /^[A-Za-z0-9_-]{1,64}$/.test(loginId);
 }
 
 export function isValidPassword(password: string): boolean {
-  return typeof password === "string" && password.length >= 8 && password.length <= 128;
+  return typeof password === "string" && password.length >= 1 && password.length <= 128;
 }
 
 export function loginIdToInternalEmail(loginId: string): string {

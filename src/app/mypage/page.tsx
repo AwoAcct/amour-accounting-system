@@ -355,10 +355,9 @@ export default function MyPage() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-600">新しいパスワード（8文字以上）</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-600">新しいパスワード</label>
                 <input
                   type="password"
-                  minLength={8}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   required
@@ -369,7 +368,6 @@ export default function MyPage() {
                 <label className="mb-1 block text-xs font-semibold text-slate-600">新しいパスワード（確認）</label>
                 <input
                   type="password"
-                  minLength={8}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   required

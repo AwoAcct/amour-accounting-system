@@ -35,6 +35,7 @@ export default function MembersPage() {
 
   // Edit member & periods drawer
   const [editing, setEditing] = useState<MemberWithPeriods | null>(null);
+  const [eLoginId, setELoginId] = useState("");
   const [eName, setEName] = useState("");
   const [ePart, setEPart] = useState("");
   const [eRole, setERole] = useState<Role>("一般");
@@ -92,6 +93,7 @@ export default function MembersPage() {
 
   const openEdit = (m: MemberWithPeriods) => {
     setEditing(m);
+    setELoginId(m.login_id);
     setEName(m.name);
     setEPart(m.part);
     setERole(m.role);
@@ -151,6 +153,7 @@ export default function MembersPage() {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        login_id: eLoginId,
         name: eName,
         part: ePart,
         role: eRole,
@@ -175,7 +178,7 @@ export default function MembersPage() {
 
   const handleReissuePassword = async (m: MemberWithPeriods) => {
     const customPw = prompt(
-      `${m.name}（${m.login_id}）の新しい初期パスワードを入力してください（8文字以上）。\n空欄のままOKを押すと自動生成されます：`
+      `${m.name}（${m.login_id}）の新しい初期パスワードを入力してください。\n空欄のままOKを押すと自動生成されます：`
     );
     if (customPw === null) return;
     const res = await fetch(`/api/members/${m.id}`, {
@@ -412,7 +415,7 @@ export default function MembersPage() {
               </div>
               <div className="sm:col-span-2 xl:col-span-3">
                 <label className="mb-1 block text-xs font-semibold">
-                  初期パスワード（任意・8文字以上／空欄の場合は自動生成）
+                  初期パスワード（任意／空欄の場合は自動生成）
                 </label>
                 <input
                   type="text"
@@ -572,6 +575,18 @@ export default function MembersPage() {
                     基本情報・役職・退団の編集
                   </div>
               <div className="grid grid-cols-2 gap-2.5 text-xs">
+                <div className="col-span-2">
+                  <label className="mb-1 block font-semibold">
+                    ログインID（半角英数字・ハイフン・アンダースコア／変更しても履歴・パスワードは維持されます）
+                  </label>
+                  <input
+                    type="text"
+                    value={eLoginId}
+                    onChange={(e) => setELoginId(e.target.value)}
+                    required
+                    className="w-full rounded border border-slate-300 px-2.5 py-1.5 font-mono"
+                  />
+                </div>
                 <div>
                   <label className="mb-1 block font-semibold">氏名</label>
                   <input value={eName} onChange={(e) => setEName(e.target.value)} className="w-full rounded border border-slate-300 px-2.5 py-1.5" />

@@ -79,7 +79,7 @@ export default function LoginPage() {
                 type="text"
                 value={loginId}
                 onChange={(e) => setLoginId(e.target.value)}
-                placeholder="例: kaikei01"
+                placeholder="ログインIDを入力"
                 autoComplete="username"
                 required
                 className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-[#b84a45] focus:outline-none focus:ring-2 focus:ring-[#ffc6c1]/60"
@@ -95,7 +95,7 @@ export default function LoginPage() {
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="8文字以上"
+                placeholder="パスワードを入力"
                 autoComplete="current-password"
                 required
                 className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm focus:border-[#b84a45] focus:outline-none focus:ring-2 focus:ring-[#ffc6c1]/60"

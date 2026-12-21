@@ -9,6 +9,7 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
     const session = await requireSession({ permission: "manage_members" });
     const { id } = await context.params;
     const body = (await req.json()) as {
+      login_id?: string;
       name?: string;
       part?: string;
       role?: Role;

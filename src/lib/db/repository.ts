@@ -273,9 +273,17 @@ export class DataRepository {
     }
   }
 
+  private formatAuthError(message: string): string {
+    const match = message.match(/at least (\d+) characters/i);
+    if (match) {
+      return `Supabaseの認証設定により、パスワードは${match[1]}文字以上が必要です（Supabase管理画面の Authentication → Sign In / Providers → Minimum password length から変更できます）。`;
+    }
+    return message;
+  }
+
   async changeOwnPassword(memberId: string, currentPassword: string, newPassword: string): Promise<void> {
     if (!isValidPassword(newPassword)) {
-      throw new Error("新しいパスワードは8文字以上で設定してください");
+      throw new Error("新しいパスワードを入力してください");
     }
     const db = await this.getFullSnapshot();
     const member = db.members.find((m) => m.id === memberId);
@@ -313,7 +321,7 @@ export class DataRepository {
         const { error: updateErr } = await admin.auth.admin.updateUserById(member.auth_user_id, {
           password: newPassword,
         });
-        if (updateErr) throw new Error(updateErr.message);
+        if (updateErr) throw new Error(this.formatAuthError(updateErr.message));
       }
       await admin
         .from("members")
@@ -379,7 +387,7 @@ export class DataRepository {
   ): Promise<{ member: Member; initialPassword: string }> {
     const loginId = input.login_id.trim();
     if (!isValidLoginId(loginId)) {
-      throw new Error("ログインIDは半角英数字・ハイフン・アンダースコアの3〜32文字で入力してください");
+      throw new Error("ログインIDは半角英数字・ハイフン・アンダースコアで入力してください");
     }
     const db = await this.getFullSnapshot();
     if (db.members.some((m) => m.login_id.toLowerCase() === loginId.toLowerCase())) {
@@ -388,7 +396,7 @@ export class DataRepository {
 
     const customPassword = input.initial_password?.trim();
     if (customPassword && !isValidPassword(customPassword)) {
-      throw new Error("初期パスワードは8文字以上で入力してください");
+      throw new Error("初期パスワードを入力してください");
     }
     const initialPassword = customPassword || generateInitialPassword(12);
     const now = new Date().toISOString();
@@ -453,7 +461,7 @@ export class DataRepository {
         email_confirm: true,
       });
       if (authErr || !authData.user) {
-        throw new Error(authErr?.message || "認証アカウントの作成に失敗しました");
+        throw new Error(this.formatAuthError(authErr?.message || "認証アカウントの作成に失敗しました"));
       }
       const { data: created, error: memErr } = await admin
         .from("members")
@@ -498,6 +506,7 @@ export class DataRepository {
     actor: ActorContext,
     memberId: string,
     patch: {
+      login_id?: string;
       name?: string;
       part?: string;
       role?: Role;
@@ -514,6 +523,26 @@ export class DataRepository {
     const existing = db.members.find((m) => m.id === memberId);
     if (!existing) throw new Error("団員が見つかりません");
 
+    let nextLoginId = existing.login_id;
+    let loginIdChanged = false;
+    if (patch.login_id !== undefined) {
+      const trimmedLoginId = patch.login_id.trim();
+      if (trimmedLoginId !== existing.login_id) {
+        if (!isValidLoginId(trimmedLoginId)) {
+          throw new Error("ログインIDは半角英数字・ハイフン・アンダースコアで入力してください");
+        }
+        if (
+          db.members.some(
+            (m) => m.id !== memberId && m.login_id.toLowerCase() === trimmedLoginId.toLowerCase()
+          )
+        ) {
+          throw new Error("このログインIDはすでに使用されています");
+        }
+        nextLoginId = trimmedLoginId;
+        loginIdChanged = true;
+      }
+    }
+
     const nextExemptMonths =
       patch.exempt_months !== undefined
         ? Array.from(new Set(patch.exempt_months.filter((m) => /^\d{4}-\d{2}$/.test(m)))).sort()
@@ -521,6 +550,7 @@ export class DataRepository {
 
     const updatedCandidate: Member = {
       ...existing,
+      login_id: nextLoginId,
       name: patch.name !== undefined ? patch.name.trim() : existing.name,
       part: patch.part !== undefined ? patch.part.trim() : existing.part,
       role: patch.role ?? existing.role,
@@ -547,6 +577,7 @@ export class DataRepository {
     validateMinimumAuthorities(simulatedMembers);
 
     const beforeData = {
+      login_id: existing.login_id,
       name: existing.name,
       part: existing.part,
       role: existing.role,
@@ -558,6 +589,7 @@ export class DataRepository {
       notification_email: existing.notification_email,
     };
     const afterData = {
+      login_id: updatedCandidate.login_id,
       name: updatedCandidate.name,
       part: updatedCandidate.part,
       role: updatedCandidate.role,
@@ -586,9 +618,19 @@ export class DataRepository {
       });
     } else {
       const admin = getSupabaseAdmin();
+      if (loginIdChanged && existing.auth_user_id) {
+        const { error: authUpdateErr } = await admin.auth.admin.updateUserById(existing.auth_user_id, {
+          email: loginIdToInternalEmail(updatedCandidate.login_id),
+          email_confirm: true,
+        });
+        if (authUpdateErr) {
+          throw new Error(`ログインIDの認証情報更新に失敗しました: ${authUpdateErr.message}`);
+        }
+      }
       const { error } = await admin
         .from("members")
         .update({
+          login_id: updatedCandidate.login_id,
           name: updatedCandidate.name,
           part: updatedCandidate.part,
           role: updatedCandidate.role,
@@ -602,7 +644,16 @@ export class DataRepository {
           updated_at: updatedCandidate.updated_at,
         })
         .eq("id", memberId);
-      if (error) throw new Error(error.message);
+      if (error) {
+        // members更新失敗時はAuth側のメールアドレスを元に戻す
+        if (loginIdChanged && existing.auth_user_id) {
+          await admin.auth.admin.updateUserById(existing.auth_user_id, {
+            email: loginIdToInternalEmail(existing.login_id),
+            email_confirm: true,
+          });
+        }
+        throw new Error(error.message);
+      }
       if (updatedCandidate.status === "resigned" && updatedCandidate.leave_date) {
         await admin
           .from("member_periods")
@@ -626,7 +677,7 @@ export class DataRepository {
     if (!target) throw new Error("団員が見つかりません");
     const trimmed = customPassword?.trim();
     if (trimmed && !isValidPassword(trimmed)) {
-      throw new Error("パスワードは8文字以上で入力してください");
+      throw new Error("パスワードを入力してください");
     }
     const newPassword = trimmed || generateInitialPassword(12);
     const now = new Date().toISOString();
@@ -650,7 +701,7 @@ export class DataRepository {
         const { error } = await admin.auth.admin.updateUserById(target.auth_user_id, {
           password: newPassword,
         });
-        if (error) throw new Error(error.message);
+        if (error) throw new Error(this.formatAuthError(error.message));
       }
       await admin
         .from("members")
