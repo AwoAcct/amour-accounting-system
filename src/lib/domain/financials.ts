@@ -112,7 +112,13 @@ export function buildLeafCategories(
 ): Array<{ cat: Category; majorName: string; minorName: string | null; fundName: string }> {
   const filtered = categories
     .filter((c) => c.type === type && (fundFilter === "all" || c.fund_id === fundFilter))
-    .sort((a, b) => a.sort_order - b.sort_order);
+    .sort((a, b) => {
+      const fundOrderA = fundMap.get(a.fund_id)?.sort_order ?? 999;
+      const fundOrderB = fundMap.get(b.fund_id)?.sort_order ?? 999;
+      if (fundOrderA !== fundOrderB) return fundOrderA - fundOrderB;
+      if (a.fund_id !== b.fund_id) return a.fund_id.localeCompare(b.fund_id);
+      return a.sort_order - b.sort_order;
+    });
 
   const parents = filtered.filter((c) => !c.parent_id);
   const childrenByParent = new Map<string, Category[]>();

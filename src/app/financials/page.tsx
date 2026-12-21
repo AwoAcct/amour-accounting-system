@@ -300,8 +300,14 @@ export default function FinancialsPage() {
                     収入の部（差額 ＝ 実績 − 予算）
                   </td>
                 </tr>
-                {data.sheet.incomeRows.map((row) => (
-                  <tr key={row.categoryId} className="hover:bg-slate-50">
+                {data.sheet.incomeRows.map((row, idx) => {
+                  const isFundBoundary =
+                    fundFilter === "all" && idx > 0 && data.sheet.incomeRows[idx - 1].fundId !== row.fundId;
+                  return (
+                  <tr
+                    key={row.categoryId}
+                    className={`hover:bg-slate-50 ${isFundBoundary ? "[&>td]:border-t-2 [&>td]:border-t-[#d98c84]" : ""}`}
+                  >
                     <td className="sticky left-0 bg-white px-3 py-2 font-medium text-slate-800 whitespace-nowrap shadow-[inset_-1px_0_0_0_#cbd5e1]">
                       {fundFilter === "all" && (
                         <span className="mr-1.5 rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-500">
@@ -328,7 +334,8 @@ export default function FinancialsPage() {
                       {row.executionRate !== null ? `${row.executionRate}%` : "-"}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
                 <tr className="bg-slate-100 font-bold text-slate-900">
                   <td className="sticky left-0 bg-slate-100 px-3 py-2 shadow-[inset_-1px_0_0_0_#cbd5e1]">収入合計（繰越含む）</td>
                   <td className="px-2 py-2 text-right">{formatReportAmount(data.sheet.incomeBudgetTotal)}</td>
@@ -354,8 +361,14 @@ export default function FinancialsPage() {
                     支出の部（差額 ＝ 予算 − 実績）
                   </td>
                 </tr>
-                {data.sheet.expenseRows.map((row) => (
-                  <tr key={row.categoryId} className="hover:bg-slate-50">
+                {data.sheet.expenseRows.map((row, idx) => {
+                  const isFundBoundary =
+                    fundFilter === "all" && idx > 0 && data.sheet.expenseRows[idx - 1].fundId !== row.fundId;
+                  return (
+                  <tr
+                    key={row.categoryId}
+                    className={`hover:bg-slate-50 ${isFundBoundary ? "[&>td]:border-t-2 [&>td]:border-t-[#d98c84]" : ""}`}
+                  >
                     <td className="sticky left-0 bg-white px-3 py-2 font-medium text-slate-800 whitespace-nowrap shadow-[inset_-1px_0_0_0_#cbd5e1]">
                       {fundFilter === "all" && (
                         <span className="mr-1.5 rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-500">
@@ -382,7 +395,8 @@ export default function FinancialsPage() {
                       {row.executionRate !== null ? `${row.executionRate}%` : "-"}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
                 <tr className="bg-slate-100 font-bold text-slate-900">
                   <td className="sticky left-0 bg-slate-100 px-3 py-2 shadow-[inset_-1px_0_0_0_#cbd5e1]">支出合計</td>
                   <td className="px-2 py-2 text-right">{formatReportAmount(data.sheet.expenseBudgetTotal)}</td>
