@@ -186,6 +186,11 @@ function RequestFormInner() {
 
   const isLeaveMonth = (ym: string) => fyBreakdownMap.get(ym)?.status === "休団";
 
+  const hasLeaveMonthInYear = useMemo(
+    () => (duesCalc?.fiscalYearBreakdown ?? []).some((item) => item.status === "休団"),
+    [duesCalc?.fiscalYearBreakdown]
+  );
+
   const toggleMonth = (ym: string) => {
     setSelectedMonths((prev) => {
       // すでに選択済みの月をもう一度クリックした場合は選択解除
@@ -333,15 +338,17 @@ function RequestFormInner() {
                 </div>
               </div>
 
-              <div className="mb-3 flex items-start gap-2 rounded-lg border border-purple-200 bg-purple-50/90 px-3 py-2 text-[11px] text-purple-950">
-                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-purple-700" />
-                <div>
-                  <div className="font-bold">休団費は基本的に年度末に一括精算です</div>
-                  <div className="mt-0.5 text-purple-800">
-                    休団から復帰して団費を支払う場合は、休団月を除き一番古い未納の復帰月から自動で選択・充当されます（休団月のみを精算する場合は休団月を直接クリックしてください）。
+              {hasLeaveMonthInYear && (
+                <div className="mb-3 flex items-start gap-2 rounded-lg border border-purple-200 bg-purple-50/90 px-3 py-2 text-[11px] text-purple-950">
+                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-purple-700" />
+                  <div>
+                    <div className="font-bold">休団費は基本的に年度末に一括精算です</div>
+                    <div className="mt-0.5 text-purple-800">
+                      休団から復帰して団費を支払う場合は、休団月を除き一番古い未納の復帰月から自動で選択・充当されます（休団月のみを精算する場合は休団月を直接クリックしてください）。
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
 
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
                 {yearMonths.map((ym) => {
