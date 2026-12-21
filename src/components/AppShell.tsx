@@ -172,7 +172,7 @@ export function AppShell({
   return (
     <div className="flex min-h-screen bg-[#fff9f8]">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-[#f2ada6] bg-[#ffc6c1] text-[#4a1d1f] lg:flex">
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-[#f2ada6] bg-[#ffc6c1] text-[#4a1d1f] lg:sticky lg:top-0 lg:flex lg:h-screen">
         <div className="flex items-center gap-2.5 border-b border-[#4a1d1f]/10 px-5 py-4">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/80 text-[#b84a45] shadow-2xs">
             <Music className="h-5 w-5" />
@@ -184,23 +184,14 @@ export function AppShell({
         </div>
         {renderNav()}
         <div className="border-t border-[#4a1d1f]/10 p-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="truncate text-sm font-bold text-[#4a1d1f]">{member.name}</div>
-              <div className="flex flex-wrap items-center gap-1 text-[11px]">
-                <span className="rounded bg-white/70 px-1.5 py-0.5 font-semibold text-[#4a1d1f]">{member.role}</span>
-                {member.is_admin && (
-                  <span className="rounded bg-[#b84a45] px-1.5 py-0.5 font-semibold text-white">管理者</span>
-                )}
-              </div>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-bold text-[#4a1d1f]">{member.name}</div>
+            <div className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
+              <span className="rounded bg-white/70 px-1.5 py-0.5 font-semibold text-[#4a1d1f]">{member.role}</span>
+              {member.is_admin && (
+                <span className="rounded bg-[#b84a45] px-1.5 py-0.5 font-semibold text-white">管理者</span>
+              )}
             </div>
-            <button
-              onClick={logout}
-              title="ログアウト"
-              className="rounded-lg p-2 text-[#4a1d1f]/80 hover:bg-white/50 hover:text-[#4a1d1f]"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
           </div>
         </div>
       </aside>
@@ -285,6 +276,15 @@ export function AppShell({
             <span className="rounded-full bg-[#fff0ee] px-2.5 py-1 font-semibold text-[#4a1d1f]">
               {member.name}（{member.role}）
             </span>
+            <button
+              onClick={logout}
+              title="ログアウト"
+              aria-label="ログアウト"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#f2ada6] bg-white px-2.5 py-1 text-xs font-semibold text-[#4a1d1f] transition hover:bg-[#fff0ee]"
+            >
+              <LogOut className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden sm:inline">ログアウト</span>
+            </button>
           </div>
         </header>
 
