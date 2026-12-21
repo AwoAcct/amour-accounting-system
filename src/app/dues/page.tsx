@@ -215,6 +215,7 @@ export default function DuesMatrixPage() {
 
           <div className="flex flex-wrap items-center gap-2 text-[11px]">
             <span className="rounded bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800">■ 納入済</span>
+            <span className="rounded bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">■ 承認待ち</span>
             <span className="rounded bg-rose-100 px-2 py-0.5 font-semibold text-rose-800">■ 未納</span>
             <span className="rounded bg-purple-100 px-2 py-0.5 font-semibold text-purple-800">■ 休団（休団費）</span>
             <span className="rounded bg-slate-300 px-2 py-0.5 font-semibold text-slate-900">■ 免除</span>
@@ -322,6 +323,10 @@ export default function DuesMatrixPage() {
                       <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
                         済 {r.entranceFee.paidAmount.toLocaleString()}
                       </span>
+                    ) : r.entranceFee.pending ? (
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                        承認待 {r.entranceFee.expectedAmount.toLocaleString()}
+                      </span>
                     ) : (
                       <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-800">
                         未 {r.entranceFee.expectedAmount.toLocaleString()}
@@ -376,11 +381,27 @@ export default function DuesMatrixPage() {
                         </td>
                       );
                     }
+                    if (cell.state === "pending") {
+                      return (
+                        <td key={cell.month} className={`${rowBorder} ${colBorder} bg-amber-50 px-1 py-2 text-center`}>
+                          <div className="text-[10px] font-bold text-amber-800">承認待</div>
+                          <div className="text-[10px] text-amber-700">{cell.expectedAmount.toLocaleString()}</div>
+                        </td>
+                      );
+                    }
                     if (cell.state === "on_leave_paid") {
                       return (
                         <td key={cell.month} className={`${rowBorder} ${colBorder} bg-sky-50 px-1 py-2 text-center`}>
                           <div className="text-[10px] font-bold text-sky-800">休・済</div>
                           <div className="text-[10px] text-sky-700">{cell.paidAmount.toLocaleString()}</div>
+                        </td>
+                      );
+                    }
+                    if (cell.state === "on_leave_pending") {
+                      return (
+                        <td key={cell.month} className={`${rowBorder} ${colBorder} bg-amber-50 px-1 py-2 text-center`}>
+                          <div className="text-[10px] font-bold text-amber-800">休・待</div>
+                          <div className="text-[10px] text-amber-700">{cell.expectedAmount.toLocaleString()}</div>
                         </td>
                       );
                     }

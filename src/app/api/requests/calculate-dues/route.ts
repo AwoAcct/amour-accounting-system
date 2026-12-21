@@ -29,6 +29,20 @@ export async function POST(req: Request) {
       (dp) => !dp.cancelled_at && dp.is_entrance_fee && dp.member_id === member.id
     );
 
+    const pendingMonthsSet = new Set<string>();
+    let entrancePending = false;
+    for (const reqItem of db.requests) {
+      if (reqItem.status !== "pending" || reqItem.applicant_id !== member.id) continue;
+      if (reqItem.request_type === "dues_payment") {
+        for (const ym of reqItem.target_months ?? []) {
+          if (!paidMonths.includes(ym)) pendingMonthsSet.add(ym);
+        }
+      } else if (reqItem.request_type === "entrance_fee" && !entrancePaid) {
+        entrancePending = true;
+      }
+    }
+    const pendingMonths = Array.from(pendingMonthsSet).sort();
+
     const notApplicableMonths: string[] = [];
     let fiscalYearBreakdown: typeof calc.breakdown = [];
     if (body.fiscal_year && Number.isFinite(body.fiscal_year)) {
@@ -46,11 +60,13 @@ export async function POST(req: Request) {
       ...calc,
       fiscalYearBreakdown,
       paidMonths,
+      pendingMonths,
       exemptAll: Boolean(member.dues_exempt),
       entranceExempt: Boolean(member.dues_exempt || member.entrance_fee_exempt),
       exemptMonths: member.exempt_months ?? [],
       notApplicableMonths,
       entrancePaid,
+      entrancePending,
     });
   } catch (err) {
     return handleApiError(err);

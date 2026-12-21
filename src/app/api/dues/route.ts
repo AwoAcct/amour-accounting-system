@@ -29,7 +29,8 @@ export async function GET(req: Request) {
       targetMembers,
       db.member_periods,
       db.fee_plans,
-      db.dues_payments
+      db.dues_payments,
+      db.requests
     );
 
     const feePlan = db.fee_plans.find((fp) => fp.fiscal_year === fiscalYear) ?? null;

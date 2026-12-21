@@ -23,11 +23,13 @@ interface DuesCalcResponse {
   breakdown: DuesMonthBreakdown[];
   fiscalYearBreakdown?: DuesMonthBreakdown[];
   paidMonths: string[];
+  pendingMonths?: string[];
   exemptAll?: boolean;
   entranceExempt?: boolean;
   exemptMonths?: string[];
   notApplicableMonths?: string[];
   entrancePaid: boolean;
+  entrancePending?: boolean;
 }
 
 const REQUEST_TYPES: Array<{ value: RequestType; label: string; desc: string }> = [
@@ -179,9 +181,10 @@ function RequestFormInner() {
 
   const isMonthUnselectable = (ym: string) => {
     const isPaid = duesCalc?.paidMonths.includes(ym) ?? false;
+    const isPending = duesCalc?.pendingMonths?.includes(ym) ?? false;
     const isExempt = Boolean(duesCalc?.exemptAll) || (duesCalc?.exemptMonths?.includes(ym) ?? false);
     const isNotApplicable = duesCalc?.notApplicableMonths?.includes(ym) ?? false;
-    return isPaid || isExempt || isNotApplicable;
+    return isPaid || isPending || isExempt || isNotApplicable;
   };
 
   const isLeaveMonth = (ym: string) => fyBreakdownMap.get(ym)?.status === "休団";
@@ -354,6 +357,7 @@ function RequestFormInner() {
                 {yearMonths.map((ym) => {
                   const info = fyBreakdownMap.get(ym);
                   const isPaid = duesCalc?.paidMonths.includes(ym) ?? false;
+                  const isPending = !isPaid && (duesCalc?.pendingMonths?.includes(ym) ?? false);
                   const isExempt = Boolean(duesCalc?.exemptAll) || (duesCalc?.exemptMonths?.includes(ym) ?? false);
                   const isNotApplicable = duesCalc?.notApplicableMonths?.includes(ym) ?? false;
                   const isLeave = info?.status === "休団";
@@ -362,24 +366,26 @@ function RequestFormInner() {
                     <button
                       key={ym}
                       type="button"
-                      disabled={isPaid || isExempt || isNotApplicable}
+                      disabled={isPaid || isPending || isExempt || isNotApplicable}
                       onClick={() => toggleMonth(ym)}
                       className={`rounded-lg border px-2 py-2 text-center text-xs font-semibold transition ${
                         isPaid
                           ? isLeave
                             ? "cursor-not-allowed border-sky-200 bg-sky-50 text-sky-800 opacity-80"
                             : "cursor-not-allowed border-emerald-200 bg-emerald-50 text-emerald-700 opacity-75"
-                          : isExempt
-                            ? "cursor-not-allowed border-slate-400 bg-slate-300/85 text-slate-900"
-                            : isNotApplicable
-                              ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-70"
-                              : selected
-                                ? isLeave
-                                  ? "border-purple-600 bg-purple-600 text-white"
-                                  : "border-[#d98c84] bg-[#ffc6c1] text-[#4a1d1f]"
-                                : isLeave
-                                  ? "border-purple-300 bg-purple-50 text-purple-900 hover:border-purple-500"
-                                  : "border-slate-200 bg-white text-slate-700 hover:border-[#f2ada6]"
+                          : isPending
+                            ? "cursor-not-allowed border-amber-300 bg-amber-50 text-amber-900 opacity-90"
+                            : isExempt
+                              ? "cursor-not-allowed border-slate-400 bg-slate-300/85 text-slate-900"
+                              : isNotApplicable
+                                ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 opacity-70"
+                                : selected
+                                  ? isLeave
+                                    ? "border-purple-600 bg-purple-600 text-white"
+                                    : "border-[#d98c84] bg-[#ffc6c1] text-[#4a1d1f]"
+                                  : isLeave
+                                    ? "border-purple-300 bg-purple-50 text-purple-900 hover:border-purple-500"
+                                    : "border-slate-200 bg-white text-slate-700 hover:border-[#f2ada6]"
                       }`}
                     >
                       <div className="flex items-center justify-center gap-1">
@@ -391,7 +397,9 @@ function RequestFormInner() {
                                 ? "bg-white/20 text-white"
                                 : isPaid
                                   ? "bg-sky-200 text-sky-900"
-                                  : "bg-purple-200 text-purple-900"
+                                  : isPending
+                                    ? "bg-amber-200 text-amber-950"
+                                    : "bg-purple-200 text-purple-900"
                             }`}
                           >
                             休団
@@ -403,13 +411,15 @@ function RequestFormInner() {
                           ? isLeave
                             ? "休団済"
                             : "納入済"
-                          : isExempt
-                            ? "免除"
-                            : isNotApplicable
-                              ? "対象外"
-                              : info
-                                ? `${info.amount.toLocaleString("ja-JP")}円`
-                                : "…"}
+                          : isPending
+                            ? "承認待ち"
+                            : isExempt
+                              ? "免除"
+                              : isNotApplicable
+                                ? "対象外"
+                                : info
+                                  ? `${info.amount.toLocaleString("ja-JP")}円`
+                                  : "…"}
                       </div>
                     </button>
                   );
@@ -446,6 +456,13 @@ function RequestFormInner() {
             <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
               <AlertCircle className="h-4 w-4 shrink-0" />
               あなたの入団費はすでに納入済みとして記録されています。
+            </div>
+          )}
+
+          {requestType === "entrance_fee" && duesCalc?.entrancePending && !duesCalc?.entrancePaid && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              あなたの入団費の支払い申請は現在「承認待ち」です（重複申請にご注意ください）。
             </div>
           )}
 

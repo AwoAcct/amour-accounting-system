@@ -2320,7 +2320,8 @@ export class DataRepository {
       db.members,
       db.member_periods,
       db.fee_plans,
-      db.dues_payments
+      db.dues_payments,
+      db.requests
     );
   }
 }

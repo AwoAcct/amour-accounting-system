@@ -1,5 +1,5 @@
 import { compareMembersByPartAndTenure } from "../constants";
-import type { DuesPayment, FeePlan, Member, MemberCategory, MemberPeriod } from "../types";
+import type { AccountingRequest, DuesPayment, FeePlan, Member, MemberCategory, MemberPeriod } from "../types";
 import { getFiscalYearFromDate, getFiscalYearMonths, toYearMonth } from "./fiscal";
 
 export const DEFAULT_FEE_PLAN: Omit<FeePlan, "fiscal_year" | "updated_at"> = {
@@ -32,8 +32,10 @@ export function getMonthlyRateForCategory(category: MemberCategory, feePlan: Fee
 
 export type DuesCellState =
   | "paid"
+  | "pending"
   | "unpaid"
   | "on_leave_paid"
+  | "on_leave_pending"
   | "on_leave_unpaid"
   | "exempt"
   | "not_applicable";
@@ -146,6 +148,7 @@ export interface MemberDuesMatrixRow {
     exempt: boolean;
     expectedAmount: number;
     paid: boolean;
+    pending: boolean;
     paidDate: string | null;
     paidAmount: number;
   };
@@ -161,12 +164,28 @@ export function buildDuesMatrixForYear(
   members: Member[],
   allPeriods: MemberPeriod[],
   feePlans: FeePlan[],
-  allPayments: DuesPayment[]
+  allPayments: DuesPayment[],
+  allRequests: AccountingRequest[] = []
 ): MemberDuesMatrixRow[] {
   const fyMonths = getFiscalYearMonths(fiscalYear);
   const feePlansByYear = new Map<number, FeePlan>(feePlans.map((fp) => [fp.fiscal_year, fp]));
   const activePayments = allPayments.filter((p) => !p.cancelled_at);
   const feePlan = feePlansByYear.get(fiscalYear) ?? DEFAULT_FEE_PLAN;
+
+  const pendingDuesByMember = new Map<string, Set<string>>();
+  const pendingEntranceMembers = new Set<string>();
+  for (const req of allRequests) {
+    if (req.status !== "pending") continue;
+    if (req.request_type === "dues_payment") {
+      const set = pendingDuesByMember.get(req.applicant_id) ?? new Set<string>();
+      for (const ym of req.target_months ?? []) {
+        set.add(ym);
+      }
+      pendingDuesByMember.set(req.applicant_id, set);
+    } else if (req.request_type === "entrance_fee") {
+      pendingEntranceMembers.add(req.applicant_id);
+    }
+  }
 
   const periodsByMember = new Map<string, MemberPeriod[]>();
   for (const p of allPeriods) {
@@ -189,10 +208,13 @@ export function buildDuesMatrixForYear(
     const entrancePayment = memberPayments.find((p) => p.is_entrance_fee);
     const entranceExempt = Boolean(member.dues_exempt || member.entrance_fee_exempt);
     const entranceApplicableInYear = !entranceExempt && joinFy === fiscalYear;
+    const entrancePending = !entrancePayment && pendingEntranceMembers.has(member.id);
+    const pendingMonthsForMember = pendingDuesByMember.get(member.id);
 
     const months: MonthlyDuesEvaluation[] = fyMonths.map((month) => {
       const calc = calculateExpectedMonthDues(member, memberPeriods, feePlansByYear, month);
       const payment = memberPayments.find((p) => !p.is_entrance_fee && p.target_month === month);
+      const isPending = !payment && Boolean(pendingMonthsForMember?.has(month));
 
       let state: DuesCellState;
       if (calc.exempt) {
@@ -200,9 +222,9 @@ export function buildDuesMatrixForYear(
       } else if (!calc.applicable) {
         state = "not_applicable";
       } else if (calc.status === "休団") {
-        state = payment ? "on_leave_paid" : "on_leave_unpaid";
+        state = payment ? "on_leave_paid" : isPending ? "on_leave_pending" : "on_leave_unpaid";
       } else {
-        state = payment ? "paid" : "unpaid";
+        state = payment ? "paid" : isPending ? "pending" : "unpaid";
       }
 
       return {
@@ -226,7 +248,13 @@ export function buildDuesMatrixForYear(
 
     const totalExpected = monthExpected + entranceExpected;
     const totalPaid = monthPaid + entrancePaid;
-    const unpaidMonths = months.filter((m) => m.state === "unpaid" || m.state === "on_leave_unpaid");
+    const unpaidMonths = months.filter(
+      (m) =>
+        m.state === "unpaid" ||
+        m.state === "pending" ||
+        m.state === "on_leave_unpaid" ||
+        m.state === "on_leave_pending"
+    );
     const unpaidMonthAmount = unpaidMonths.reduce((s, m) => s + Math.max(0, m.expectedAmount - m.paidAmount), 0);
     const unpaidEntranceAmount = entranceApplicableInYear && !entrancePayment ? entranceExpected : 0;
 
@@ -257,6 +285,7 @@ export function buildDuesMatrixForYear(
         exempt: entranceExempt,
         expectedAmount: entranceExpected,
         paid: Boolean(entrancePayment),
+        pending: entrancePending,
         paidDate: entrancePayment?.paid_date ?? null,
         paidAmount: entrancePayment?.amount ?? 0,
       },

@@ -167,7 +167,8 @@ export async function generateBackupExcelWorkbook(
     db.members,
     db.member_periods,
     db.fee_plans,
-    db.dues_payments
+    db.dues_payments,
+    db.requests
   );
   duesSheet.columns = [
     { header: "氏名", key: "name", width: 14 },
@@ -189,7 +190,9 @@ export async function generateBackupExcelWorkbook(
         : row.entranceFee.applicableInYear
           ? row.entranceFee.paid
             ? `済(${row.entranceFee.paidAmount})`
-            : `未(${row.entranceFee.expectedAmount})`
+            : row.entranceFee.pending
+              ? `承認待(${row.entranceFee.expectedAmount})`
+              : `未(${row.entranceFee.expectedAmount})`
           : "-",
       paid: row.totalPaid,
       unpaid: row.totalUnpaid,
@@ -203,11 +206,15 @@ export async function generateBackupExcelWorkbook(
             ? "対象外"
             : cell.state === "paid"
               ? `済 ${cell.paidAmount}`
-              : cell.state === "on_leave_paid"
-                ? `休済 ${cell.paidAmount}`
-                : cell.state === "on_leave_unpaid"
-                  ? `休未 ${cell.expectedAmount}`
-                  : `未 ${cell.expectedAmount}`;
+              : cell.state === "pending"
+                ? `承認待 ${cell.expectedAmount}`
+                : cell.state === "on_leave_paid"
+                  ? `休済 ${cell.paidAmount}`
+                  : cell.state === "on_leave_pending"
+                    ? `休待 ${cell.expectedAmount}`
+                    : cell.state === "on_leave_unpaid"
+                      ? `休未 ${cell.expectedAmount}`
+                      : `未 ${cell.expectedAmount}`;
     });
     duesSheet.addRow(rec);
   }

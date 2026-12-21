@@ -224,13 +224,17 @@ export default function MyPage() {
                     ? "border-slate-400 bg-slate-300/85 text-slate-900"
                     : m.state === "paid"
                       ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                      : m.state === "unpaid"
-                        ? "border-rose-200 bg-rose-50 text-rose-800"
-                        : m.state === "on_leave_paid"
-                          ? "border-sky-200 bg-sky-50 text-sky-800"
-                          : m.state === "on_leave_unpaid"
-                            ? "border-purple-200 bg-purple-50 text-purple-800"
-                            : "border-slate-100 bg-slate-50 text-slate-400";
+                      : m.state === "pending"
+                        ? "border-amber-300 bg-amber-50 text-amber-900"
+                        : m.state === "unpaid"
+                          ? "border-rose-200 bg-rose-50 text-rose-800"
+                          : m.state === "on_leave_paid"
+                            ? "border-sky-200 bg-sky-50 text-sky-800"
+                            : m.state === "on_leave_pending"
+                              ? "border-amber-300 bg-amber-50 text-amber-900"
+                              : m.state === "on_leave_unpaid"
+                                ? "border-purple-200 bg-purple-50 text-purple-800"
+                                : "border-slate-100 bg-slate-50 text-slate-400";
                 return (
                   <div key={m.month} className={`rounded-lg border p-2 text-center ${bg}`}>
                     <div className="text-xs font-bold">{formatMonthShort(m.month)}</div>
@@ -239,13 +243,17 @@ export default function MyPage() {
                         ? "免除"
                         : m.state === "paid"
                           ? "納入済"
-                          : m.state === "unpaid"
-                            ? "未納"
-                            : m.state === "on_leave_paid"
-                              ? "休団済"
-                              : m.state === "on_leave_unpaid"
-                                ? "休団未納"
-                                : "対象外"}
+                          : m.state === "pending"
+                            ? "承認待ち"
+                            : m.state === "unpaid"
+                              ? "未納"
+                              : m.state === "on_leave_paid"
+                                ? "休団済"
+                                : m.state === "on_leave_pending"
+                                  ? "休団待"
+                                  : m.state === "on_leave_unpaid"
+                                    ? "休団未納"
+                                    : "対象外"}
                     </div>
                     <div className="mt-0.5 text-[10px] tabular-nums">
                       {m.state === "exempt" ? "¥0" : m.applicable ? formatYen(m.paidAmount || m.expectedAmount) : "-"}
