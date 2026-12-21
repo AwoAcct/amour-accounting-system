@@ -4,6 +4,7 @@ export type Operation =
   | "own_requests"
   | "view_financials"
   | "view_dues_matrix"
+  | "view_transactions"
   | "approve_requests"
   | "manage_transactions"
   | "manage_members"

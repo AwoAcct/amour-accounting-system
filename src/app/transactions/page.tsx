@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
+import { useAuth } from "@/components/AuthContext";
 import { REFUND_METHOD_LABELS, REFUND_STATUS_LABELS } from "@/lib/constants";
 import { formatYen, getTodayIso } from "@/lib/domain/fiscal";
 import type { Category, FiscalYear, Fund, RefundMethod, RefundStatus, TransactionType } from "@/lib/types";
@@ -28,6 +29,12 @@ interface EnrichedTx {
 }
 
 export default function TransactionsPage() {
+  const { session } = useAuth();
+  const canCreate = Boolean(
+    session?.permissions.manage_transactions || session?.permissions.manage_past_years
+  );
+  const canEdit = Boolean(session?.permissions.manage_transactions);
+
   const [txs, setTxs] = useState<EnrichedTx[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [funds, setFunds] = useState<Fund[]>([]);
@@ -66,6 +73,9 @@ export default function TransactionsPage() {
       setFunds(d.funds ?? []);
       setFiscalYears(d.fiscalYears ?? []);
       if (!txFundId && d.funds?.[0]) setTxFundId(d.funds[0].id);
+    } else {
+      const d = await res.json().catch(() => ({}));
+      setMsg({ type: "err", text: d.error || "取引一覧を読み込めませんでした" });
     }
   }, [fyFilter, fundFilter, typeFilter, includeCancelled, txFundId]);
 
@@ -138,7 +148,11 @@ export default function TransactionsPage() {
   return (
     <AppShell
       title="取引一覧（収入・支出）"
-      subtitle="団員以外からの入金（協賛金・HoG参加費等）や2026年度過去取引の1件ずつ手入力・修正・取消"
+      subtitle={
+        canCreate || canEdit
+          ? "団員以外からの入金（協賛金・HoG参加費等）や過去取引の手入力・修正・取消"
+          : "収入・支出の取引明細の閲覧（閲覧専用）"
+      }
     >
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-xs">
@@ -185,13 +199,15 @@ export default function TransactionsPage() {
               取消済みも表示
             </label>
           </div>
-          <button
-            onClick={() => setShowAdd((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#ffc6c1] px-3.5 py-2 font-bold text-[#4a1d1f] hover:bg-[#f6afa8]"
-          >
-            <Plus className="h-4 w-4" />
-            取引を直接登録（手入力）
-          </button>
+          {canCreate && (
+            <button
+              onClick={() => setShowAdd((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#ffc6c1] px-3.5 py-2 font-bold text-[#4a1d1f] hover:bg-[#f6afa8]"
+            >
+              <Plus className="h-4 w-4" />
+              取引を直接登録（手入力）
+            </button>
+          )}
         </div>
 
         {msg && (
@@ -205,7 +221,7 @@ export default function TransactionsPage() {
         )}
 
         {/* 手入力登録フォーム */}
-        {showAdd && (
+        {canCreate && showAdd && (
           <form
             onSubmit={handleCreate}
             className="space-y-4 rounded-2xl border border-[#f2ada6] bg-white p-5 shadow-xs"
@@ -357,7 +373,7 @@ export default function TransactionsPage() {
                 <th className="px-3 py-2.5 text-right">金額</th>
                 <th className="px-3 py-2.5">返金状況</th>
                 <th className="px-3 py-2.5">備考</th>
-                <th className="px-3 py-2.5 text-right">操作</th>
+                {canEdit && <th className="px-3 py-2.5 text-right">操作</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 tabular-nums">
@@ -390,18 +406,20 @@ export default function TransactionsPage() {
                     )}
                   </td>
                   <td className="px-3 py-2.5 text-slate-600">{t.memo}</td>
-                  <td className="px-3 py-2.5 text-right">
-                    {!t.cancelled_at && (
-                      <button
-                        onClick={() => handleCancelTx(t)}
-                        className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50"
-                        title="取引を無効化"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        取消
-                      </button>
-                    )}
-                  </td>
+                  {canEdit && (
+                    <td className="px-3 py-2.5 text-right">
+                      {!t.cancelled_at && (
+                        <button
+                          onClick={() => handleCancelTx(t)}
+                          className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-rose-600 hover:bg-rose-50"
+                          title="取引を無効化"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          取消
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

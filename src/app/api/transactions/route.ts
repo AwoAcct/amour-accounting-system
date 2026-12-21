@@ -10,7 +10,7 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const mineOnly = searchParams.get("mine") === "1";
 
-    if (!mineOnly && !session.permissions.manage_transactions && !session.permissions.view_financials) {
+    if (!mineOnly && !session.permissions.view_transactions && !session.permissions.manage_transactions) {
       return NextResponse.json({ error: "取引一覧を閲覧する権限がありません" }, { status: 403 });
     }
 

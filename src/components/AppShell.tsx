@@ -31,6 +31,7 @@ interface NavItem {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   permission?: Operation;
+  anyPermissions?: Operation[];
   requireKaikei?: boolean;
   requireAdminOrAudit?: boolean;
   badgeKey?: "pendingRequests" | "unrefunded";
@@ -44,6 +45,13 @@ const NAV_ITEMS: NavItem[] = [
 
   { href: "/financials", label: "収支表・比較", icon: BarChart3, permission: "view_financials", group: "view" },
   { href: "/dues", label: "団費集金名簿", icon: FileSpreadsheet, permission: "view_dues_matrix", group: "view" },
+  {
+    href: "/transactions",
+    label: "取引一覧",
+    icon: Receipt,
+    anyPermissions: ["view_transactions", "manage_transactions"],
+    group: "view",
+  },
 
   {
     href: "/approvals",
@@ -53,7 +61,6 @@ const NAV_ITEMS: NavItem[] = [
     badgeKey: "pendingRequests",
     group: "accounting",
   },
-  { href: "/transactions", label: "取引一覧", icon: Receipt, permission: "manage_transactions", group: "accounting" },
   {
     href: "/refunds",
     label: "返金管理",
@@ -104,6 +111,7 @@ export function AppShell({
   const isVisible = (item: NavItem) => {
     if (item.requireKaikei) return member.role === "会計";
     if (item.requireAdminOrAudit) return member.is_admin || permissions.view_audit_logs;
+    if (item.anyPermissions) return item.anyPermissions.some((p) => permissions[p]);
     if (item.permission) return permissions[item.permission];
     return true;
   };
