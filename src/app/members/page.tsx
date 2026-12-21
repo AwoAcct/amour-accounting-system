@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { CalendarRange, Copy, KeyRound, Plus, RefreshCw, Trash2, UserCheck, UserPlus, X } from "lucide-react";
+import { CalendarRange, Check, Copy, KeyRound, Pencil, Plus, RefreshCw, Trash2, UserCheck, UserPlus, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { MEMBER_CATEGORIES, PARTS, ROLES } from "@/lib/constants";
@@ -68,6 +68,13 @@ export default function MembersPage() {
   const [pStatus, setPStatus] = useState<MemberPeriodStatus>("在団");
   const [pCategory, setPCategory] = useState<MemberCategory>("社会人");
 
+  // Inline edit existing period
+  const [editingPeriodId, setEditingPeriodId] = useState<string | null>(null);
+  const [epStartMonth, setEpStartMonth] = useState("");
+  const [epEndMonth, setEpEndMonth] = useState("");
+  const [epStatus, setEpStatus] = useState<MemberPeriodStatus>("在団");
+  const [epCategory, setEpCategory] = useState<MemberCategory>("社会人");
+
   // April Bulk Category Update (Section 6.3)
   const [showBulk, setShowBulk] = useState(false);
   const [bulkMonth, setBulkMonth] = useState("2026-04");
@@ -122,6 +129,7 @@ export default function MembersPage() {
     const currentPeriod = getCurrentPeriod(m.periods);
     setPCategory(currentPeriod?.category ?? "社会人");
     setPStatus(currentPeriod?.status ?? "在団");
+    setEditingPeriodId(null);
     setMsg(null);
   };
 
@@ -235,6 +243,48 @@ export default function MembersPage() {
         : "新しい在籍期間を追加しました（過去月の請求額は変更されません）",
     });
     setPEndMonth("");
+    const updatedList = await load();
+    const refreshed = updatedList.find((m) => m.id === editing.id) ?? null;
+    setEditing(refreshed);
+  };
+
+  const startEditPeriod = (p: MemberPeriod) => {
+    setEditingPeriodId(p.id);
+    setEpStartMonth(p.start_month);
+    setEpEndMonth(p.end_month ?? "");
+    setEpStatus(p.status);
+    setEpCategory(p.category);
+    setMsg(null);
+  };
+
+  const handleUpdatePeriod = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing || !editingPeriodId) return;
+    setMsg(null);
+    const res = await fetch(`/api/members/${editing.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "update_period",
+        period_id: editingPeriodId,
+        start_month: epStartMonth,
+        end_month: epEndMonth || null,
+        status: epStatus,
+        category: epCategory,
+      }),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      setMsg({ type: "err", text: d.error || "在籍期間の変更に失敗しました" });
+      return;
+    }
+    setEditingPeriodId(null);
+    setMsg({
+      type: "ok",
+      text: d.autoResumedPeriod
+        ? `在籍期間を変更し、翌月（${d.autoResumedPeriod.start_month}）からの在団期間を自動で作成しました`
+        : "在籍期間・区分を変更しました",
+    });
     const updatedList = await load();
     const refreshed = updatedList.find((m) => m.id === editing.id) ?? null;
     setEditing(refreshed);
@@ -743,33 +793,114 @@ export default function MembersPage() {
             <div className="space-y-3 border-t border-slate-100 pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
               <div className="text-sm font-bold text-[#4a1d1f]">在籍期間の履歴・区分変更／休団登録</div>
               <div className="space-y-1.5 text-xs">
-                {editing.periods.map((p) => (
-                  <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-50 px-3 py-1.5">
-                    <span className="whitespace-nowrap font-mono">{p.start_month} 〜 {p.end_month ?? "現在"}</span>
-                    <div className="flex items-center gap-2 whitespace-nowrap">
-                      <span>
-                        <span className={`mr-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold ${p.status === "休団" ? "bg-purple-100 text-purple-800" : "bg-emerald-100 text-emerald-800"}`}>
-                          {p.status}
+                {editing.periods.map((p) =>
+                  editingPeriodId === p.id ? (
+                    <form
+                      key={p.id}
+                      onSubmit={handleUpdatePeriod}
+                      className="space-y-2 rounded-xl border border-[#f2ada6] bg-[#fff9f8] p-3"
+                    >
+                      <div className="font-bold text-[#4a1d1f]">この期間・区分を変更</div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[11px]">開始月</label>
+                          <input
+                            type="month"
+                            value={epStartMonth}
+                            onChange={(e) => setEpStartMonth(e.target.value)}
+                            required
+                            className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px]">終了月（任意）</label>
+                          <input
+                            type="month"
+                            value={epEndMonth}
+                            onChange={(e) => setEpEndMonth(e.target.value)}
+                            className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px]">状態</label>
+                          <select
+                            value={epStatus}
+                            onChange={(e) => setEpStatus(e.target.value as MemberPeriodStatus)}
+                            className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                          >
+                            <option value="在団">在団</option>
+                            <option value="休団">休団（一律 休団費）</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[11px]">区分</label>
+                          <select
+                            value={epCategory}
+                            onChange={(e) => setEpCategory(e.target.value as MemberCategory)}
+                            className="w-full rounded border border-slate-300 bg-white px-2 py-1"
+                          >
+                            {MEMBER_CATEGORIES.map((c) => (
+                              <option key={c} value={c}>
+                                {c}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="submit"
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#ffc6c1] px-3 py-1 text-xs font-bold text-[#4a1d1f] hover:bg-[#f6afa8]"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          変更を保存
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingPeriodId(null)}
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-1 text-xs text-slate-600 hover:bg-slate-50"
+                        >
+                          キャンセル
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-50 px-3 py-1.5">
+                      <span className="whitespace-nowrap font-mono">{p.start_month} 〜 {p.end_month ?? "現在"}</span>
+                      <div className="flex items-center gap-1.5 whitespace-nowrap">
+                        <span>
+                          <span className={`mr-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold ${p.status === "休団" ? "bg-purple-100 text-purple-800" : "bg-emerald-100 text-emerald-800"}`}>
+                            {p.status}
+                          </span>
+                          {p.category}
                         </span>
-                        {p.category}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={editing.periods.length <= 1}
-                        onClick={() => handleDeletePeriod(p)}
-                        title={
-                          editing.periods.length <= 1
-                            ? "最低1つの期間が必要です（先に正しい期間を追加してから削除してください）"
-                            : "この期間を削除"
-                        }
-                        className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        削除
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => startEditPeriod(p)}
+                          title="この期間の区分・状態・年月を変更"
+                          className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-200/70"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          変更
+                        </button>
+                        <button
+                          type="button"
+                          disabled={editing.periods.length <= 1}
+                          onClick={() => handleDeletePeriod(p)}
+                          title={
+                            editing.periods.length <= 1
+                              ? "最低1つの期間が必要です（先に正しい期間を追加してから削除してください）"
+                              : "この期間を削除"
+                          }
+                          className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          削除
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  )
+                )}
               </div>
               <form onSubmit={handleAddPeriod} className="space-y-2 rounded-xl bg-slate-50 p-3 text-xs">
                 <div className="font-bold text-slate-700">新しい期間を追加（前期間は自動で前月締め）</div>

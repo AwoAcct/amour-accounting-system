@@ -44,7 +44,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     const session = await requireSession({ permission: "manage_members" });
     const { id } = await context.params;
     const body = (await req.json()) as {
-      action: "reissue_password" | "add_period" | "delete_period";
+      action: "reissue_password" | "add_period" | "update_period" | "delete_period";
       new_password?: string | null;
       period_id?: string;
       start_month?: string;
@@ -71,6 +71,19 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
         return NextResponse.json({ error: "開始月・状態・区分を指定してください" }, { status: 400 });
       }
       const { period, autoResumedPeriod } = await store.addMemberPeriod(actor, id, {
+        start_month: body.start_month,
+        end_month: body.end_month ?? null,
+        status: body.status,
+        category: body.category,
+      });
+      return NextResponse.json({ period, autoResumedPeriod });
+    }
+
+    if (body.action === "update_period") {
+      if (!body.period_id || !body.start_month || !body.status || !body.category) {
+        return NextResponse.json({ error: "更新対象の期間ID・開始月・状態・区分を指定してください" }, { status: 400 });
+      }
+      const { period, autoResumedPeriod } = await store.updateMemberPeriod(actor, id, body.period_id, {
         start_month: body.start_month,
         end_month: body.end_month ?? null,
         status: body.status,
