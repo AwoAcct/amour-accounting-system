@@ -258,22 +258,22 @@ export function AppShell({
         )}
 
         {/* Top Bar */}
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#f2dcd9] bg-white/95 px-4 py-3 backdrop-blur lg:px-6">
-          <div className="flex items-center gap-3">
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-[#f2dcd9] bg-white/95 px-4 py-3 backdrop-blur lg:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               onClick={() => setMobileOpen(true)}
-              className="rounded-lg p-1.5 text-[#4a1d1f] hover:bg-[#fff0ee] lg:hidden"
+              className="shrink-0 rounded-lg p-1.5 text-[#4a1d1f] hover:bg-[#fff0ee] lg:hidden"
               aria-label="メニューを開く"
             >
               <Menu className="h-5 w-5" />
             </button>
-            <div>
-              {title && <h1 className="text-lg font-bold text-[#4a1d1f]">{title}</h1>}
-              {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+            <div className="min-w-0">
+              {title && <h1 className="truncate text-lg font-bold text-[#4a1d1f]">{title}</h1>}
+              {subtitle && <p className="line-clamp-1 text-xs text-slate-500">{subtitle}</p>}
             </div>
           </div>
-          <div className="flex items-center gap-2 text-xs text-slate-600">
-            <span className="hidden sm:inline">{member.part}</span>
+          <div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-xs text-slate-600">
+            <span className="hidden xl:inline">{member.part}</span>
             <span className="rounded-full bg-[#fff0ee] px-2.5 py-1 font-semibold text-[#4a1d1f]">
               {member.name}（{member.role}）
             </span>

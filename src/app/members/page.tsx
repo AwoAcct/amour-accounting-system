@@ -342,7 +342,7 @@ export default function MembersPage() {
         {showCreate && (
           <form onSubmit={handleCreate} className="space-y-4 rounded-2xl border border-[#f2ada6] bg-white p-5">
             <div className="text-sm font-bold text-[#4a1d1f]">団員登録・アカウント発行</div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
               <div>
                 <label className="mb-1 block text-xs font-semibold">ログインID（半角英数字・重複不可）</label>
                 <input
@@ -410,7 +410,7 @@ export default function MembersPage() {
                   className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                 />
               </div>
-              <div className="sm:col-span-3">
+              <div className="sm:col-span-2 xl:col-span-3">
                 <label className="mb-1 block text-xs font-semibold">
                   初期パスワード（任意・8文字以上／空欄の場合は自動生成）
                 </label>
@@ -422,7 +422,7 @@ export default function MembersPage() {
                   className="w-full rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-sm"
                 />
               </div>
-              <div className="flex flex-wrap gap-2 sm:col-span-3">
+              <div className="flex flex-wrap gap-2 sm:col-span-2 xl:col-span-3">
                 <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-400 bg-slate-200/80 px-3 py-2 text-xs font-semibold text-slate-900">
                   <input
                     type="checkbox"
@@ -444,7 +444,7 @@ export default function MembersPage() {
                 </label>
               </div>
               {(cRole === "会計" || cRole === "会計補佐") && (
-                <div className="sm:col-span-3">
+                <div className="sm:col-span-2 xl:col-span-3">
                   <label className="mb-1 block text-xs font-semibold">
                     通知先メールアドレス（会計・会計補佐のみ・新規申請通知用）
                   </label>
@@ -486,7 +486,7 @@ export default function MembersPage() {
                 />
               </div>
             </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {members
                 .filter((m) => m.status === "active")
                 .map((m) => (
@@ -646,7 +646,7 @@ export default function MembersPage() {
                         ))}
                       </select>
                     </div>
-                    <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
+                    <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6 lg:grid-cols-4 xl:grid-cols-6">
                       {getFiscalYearMonths(exemptPickerYear).map((ym) => {
                         const active = eExemptMonths.includes(ym);
                         return (
@@ -659,7 +659,7 @@ export default function MembersPage() {
                                 prev.includes(ym) ? prev.filter((x) => x !== ym) : [...prev, ym].sort()
                               )
                             }
-                            className={`rounded-md border px-1.5 py-1 text-center text-[11px] font-semibold transition ${
+                            className={`whitespace-nowrap rounded-md border px-1.5 py-1 text-center text-[11px] font-semibold transition ${
                               eDuesExempt
                                 ? "cursor-not-allowed border-slate-300 bg-slate-200 text-slate-600"
                                 : active
@@ -706,11 +706,11 @@ export default function MembersPage() {
 
             <div className="space-y-3 border-t border-slate-100 pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0">
               <div className="text-sm font-bold text-[#4a1d1f]">在籍期間の履歴・区分変更／休団登録</div>
-              <div className="space-y-1 text-xs">
+              <div className="space-y-1.5 text-xs">
                 {editing.periods.map((p) => (
-                  <div key={p.id} className="flex items-center justify-between gap-2 rounded bg-slate-50 px-3 py-1.5">
-                    <span className="font-mono">{p.start_month} 〜 {p.end_month ?? "現在"}</span>
-                    <div className="flex items-center gap-2">
+                  <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded bg-slate-50 px-3 py-1.5">
+                    <span className="whitespace-nowrap font-mono">{p.start_month} 〜 {p.end_month ?? "現在"}</span>
+                    <div className="flex items-center gap-2 whitespace-nowrap">
                       <span>
                         <span className={`mr-1.5 rounded px-1.5 py-0.5 text-[10px] font-bold ${p.status === "休団" ? "bg-purple-100 text-purple-800" : "bg-emerald-100 text-emerald-800"}`}>
                           {p.status}
@@ -726,7 +726,7 @@ export default function MembersPage() {
                             ? "最低1つの期間が必要です（先に正しい期間を追加してから削除してください）"
                             : "この期間を削除"
                         }
-                        className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent"
+                        className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         削除
@@ -847,19 +847,19 @@ export default function MembersPage() {
           })}
         </div>
 
-        {/* デスクトップ用 団員一覧テーブル */}
+        {/* タブレット・デスクトップ用 団員一覧テーブル */}
         <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-2xs md:block">
-          <table className="w-full min-w-[900px] border-collapse text-left text-xs">
+          <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                <th className="px-4 py-2.5">ログインID</th>
-                <th className="px-4 py-2.5">氏名</th>
-                <th className="px-4 py-2.5">パート</th>
-                <th className="px-4 py-2.5">現在の区分 / 状態</th>
-                <th className="px-4 py-2.5">役職 / 管理者</th>
-                <th className="px-4 py-2.5">入団日</th>
-                <th className="px-4 py-2.5">通知先メール</th>
-                <th className="px-4 py-2.5 text-right">操作</th>
+                <th className="hidden whitespace-nowrap px-3 py-2.5 xl:table-cell xl:px-4">ログインID</th>
+                <th className="whitespace-nowrap px-3 py-2.5 xl:px-4">氏名</th>
+                <th className="whitespace-nowrap px-3 py-2.5 xl:px-4">パート</th>
+                <th className="whitespace-nowrap px-3 py-2.5 xl:px-4">現在の区分 / 状態</th>
+                <th className="whitespace-nowrap px-3 py-2.5 xl:px-4">役職 / 管理者</th>
+                <th className="hidden whitespace-nowrap px-3 py-2.5 xl:table-cell xl:px-4">入団日</th>
+                <th className="hidden whitespace-nowrap px-3 py-2.5 2xl:table-cell 2xl:px-4">通知先メール</th>
+                <th className="whitespace-nowrap px-3 py-2.5 text-right xl:px-4">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -873,66 +873,83 @@ export default function MembersPage() {
                       m.status === "resigned" ? "bg-slate-50 text-slate-400" : "hover:bg-slate-50"
                     }`}
                   >
-                    <td className="px-4 py-3 font-mono font-semibold">{m.login_id}</td>
-                    <td className="px-4 py-3 font-bold text-slate-900">{m.name}</td>
-                    <td className="px-4 py-3">{m.part}</td>
-                    <td className="px-4 py-3">
-                      {m.status === "resigned" ? (
-                        <span className="rounded bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-                          退団 ({m.leave_date})
-                        </span>
-                      ) : (
-                        <>
-                          <span className="mr-1 rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
-                            {latest?.category ?? "-"}
+                    <td className="hidden whitespace-nowrap px-3 py-2.5 font-mono font-semibold xl:table-cell xl:px-4 xl:py-3">
+                      {m.login_id}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 xl:px-4 xl:py-3">
+                      <div className="font-bold text-slate-900">{m.name}</div>
+                      <div className="mt-0.5 font-mono text-[10px] text-slate-500 xl:hidden">
+                        {m.login_id}
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 xl:px-4 xl:py-3">{m.part}</td>
+                    <td className="px-3 py-2.5 xl:px-4 xl:py-3">
+                      <div className="flex flex-wrap items-center gap-1">
+                        {m.status === "resigned" ? (
+                          <span className="whitespace-nowrap rounded bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                            退団 ({m.leave_date})
                           </span>
-                          {latest?.status === "休団" && (
-                            <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-800">
-                              休団中
+                        ) : (
+                          <>
+                            <span className="whitespace-nowrap rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+                              {latest?.category ?? "-"}
                             </span>
-                          )}
-                          {m.dues_exempt && (
-                            <span className="ml-1 rounded bg-slate-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                              団費免除
-                            </span>
-                          )}
-                          {!m.dues_exempt && m.entrance_fee_exempt && (
-                            <span className="ml-1 rounded bg-slate-300 px-1.5 py-0.5 text-[10px] font-semibold text-slate-900">
-                              入団費免除
-                            </span>
-                          )}
-                          {!m.dues_exempt && (m.exempt_months?.length ?? 0) > 0 && (
-                            <span className="ml-1 rounded bg-slate-300 px-1.5 py-0.5 text-[10px] font-semibold text-slate-900">
-                              免除月({m.exempt_months!.length})
-                            </span>
-                          )}
-                        </>
-                      )}
+                            {latest?.status === "休団" && (
+                              <span className="whitespace-nowrap rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-purple-800">
+                                休団中
+                              </span>
+                            )}
+                            {m.dues_exempt && (
+                              <span className="whitespace-nowrap rounded bg-slate-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                団費免除
+                              </span>
+                            )}
+                            {!m.dues_exempt && m.entrance_fee_exempt && (
+                              <span className="whitespace-nowrap rounded bg-slate-300 px-1.5 py-0.5 text-[10px] font-semibold text-slate-900">
+                                入団費免除
+                              </span>
+                            )}
+                            {!m.dues_exempt && (m.exempt_months?.length ?? 0) > 0 && (
+                              <span className="whitespace-nowrap rounded bg-slate-300 px-1.5 py-0.5 text-[10px] font-semibold text-slate-900">
+                                免除月({m.exempt_months!.length})
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </div>
                     </td>
-                    <td className="px-4 py-3">
-                      <span className="rounded bg-[#fff0ee] px-2 py-0.5 font-semibold text-[#4a1d1f]">{m.role}</span>
-                      {m.is_admin && (
-                        <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
-                          管理者
+                    <td className="px-3 py-2.5 xl:px-4 xl:py-3">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="whitespace-nowrap rounded bg-[#fff0ee] px-2 py-0.5 font-semibold text-[#4a1d1f]">
+                          {m.role}
                         </span>
-                      )}
+                        {m.is_admin && (
+                          <span className="whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                            管理者
+                          </span>
+                        )}
+                      </div>
                     </td>
-                    <td className="px-4 py-3">{m.join_date}</td>
-                    <td className="px-4 py-3 text-slate-500">{m.notification_email ?? "-"}</td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex gap-1.5">
+                    <td className="hidden whitespace-nowrap px-3 py-2.5 xl:table-cell xl:px-4 xl:py-3">
+                      {m.join_date}
+                    </td>
+                    <td className="hidden whitespace-nowrap px-3 py-2.5 text-slate-500 2xl:table-cell 2xl:px-4 2xl:py-3">
+                      {m.notification_email ?? "-"}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right xl:px-4 xl:py-3">
+                      <div className="inline-flex items-center justify-end gap-1.5">
                         <button
                           onClick={() => openEdit(m)}
-                          className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-slate-300 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
                         >
-                          <UserCheck className="h-3 w-3" />
+                          <UserCheck className="h-3 w-3 shrink-0" />
                           編集・期間
                         </button>
                         <button
                           onClick={() => handleReissuePassword(m)}
-                          className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
                         >
-                          <RefreshCw className="h-3 w-3" />
+                          <RefreshCw className="h-3 w-3 shrink-0" />
                           PW再発行
                         </button>
                       </div>
