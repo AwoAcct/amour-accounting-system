@@ -30,9 +30,11 @@ export async function POST(req: Request) {
     );
 
     const notApplicableMonths: string[] = [];
+    let fiscalYearBreakdown: typeof calc.breakdown = [];
     if (body.fiscal_year && Number.isFinite(body.fiscal_year)) {
       const fyMonths = getFiscalYearMonths(Number(body.fiscal_year));
       const fyEval = calculateTotalExpectedDues(member, periods, feeMap, fyMonths);
+      fiscalYearBreakdown = fyEval.breakdown;
       for (const item of fyEval.breakdown) {
         if (!item.applicable && !item.exempt) {
           notApplicableMonths.push(item.month);
@@ -42,6 +44,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       ...calc,
+      fiscalYearBreakdown,
       paidMonths,
       exemptAll: Boolean(member.dues_exempt),
       entranceExempt: Boolean(member.dues_exempt || member.entrance_fee_exempt),
