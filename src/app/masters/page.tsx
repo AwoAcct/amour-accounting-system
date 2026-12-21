@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Lock, Plus, Save } from "lucide-react";
+import { Check, Lock, Pencil, Plus, Save, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { formatYen } from "@/lib/domain/fiscal";
 import type { Budget, Category, FeePlan, FiscalYear, Fund, FundCarryover, TransactionType } from "@/lib/types";
@@ -38,11 +38,14 @@ export default function MastersPage() {
   });
   const [budgetEdits, setBudgetEdits] = useState<Record<string, string>>({});
 
-  // New Category
-  const [catType, setCatType] = useState<TransactionType>("expense");
+  // Category management (separated into income / expense)
+  const [catType, setCatType] = useState<TransactionType>("income");
   const [catName, setCatName] = useState("");
   const [catParentId, setCatParentId] = useState("");
   const [catSort, setCatSort] = useState("150");
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [editingCatName, setEditingCatName] = useState("");
+  const [editingCatSort, setEditingCatSort] = useState("");
 
   // New Fund
   const [fundCode, setFundCode] = useState("");
@@ -406,105 +409,328 @@ export default function MastersPage() {
           </div>
         )}
 
-        {/* TAB 4: カテゴリ（2階層） */}
-        {data && tab === "categories" && (
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-slate-800">カテゴリ管理（大項目・小項目）</h2>
-              <select
-                value={selectedFundId}
-                onChange={(e) => setSelectedFundId(e.target.value)}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 font-bold"
-              >
-                {data.funds.map((f) => (
-                  <option key={f.id} value={f.id}>{f.name}</option>
-                ))}
-              </select>
-            </div>
+        {/* TAB 4: カテゴリ（2階層・収入／支出分離） */}
+        {data && tab === "categories" && (() => {
+          const fundCategories = data.categories.filter((c) => c.fund_id === selectedFundId);
+          const incomeCount = fundCategories.filter((c) => c.type === "income").length;
+          const expenseCount = fundCategories.filter((c) => c.type === "expense").length;
+          const scopedCategories = fundCategories.filter((c) => c.type === catType);
+          const parentCategories = scopedCategories
+            .filter((c) => !c.parent_id)
+            .sort((a, b) => a.sort_order - b.sort_order);
+          const childrenByParent = new Map<string, Category[]>();
+          const orphanChildren: Category[] = [];
+          const parentIdSet = new Set(parentCategories.map((p) => p.id));
+          for (const c of scopedCategories.filter((x) => x.parent_id).sort((a, b) => a.sort_order - b.sort_order)) {
+            if (c.parent_id && parentIdSet.has(c.parent_id)) {
+              const arr = childrenByParent.get(c.parent_id) ?? [];
+              arr.push(c);
+              childrenByParent.set(c.parent_id, arr);
+            } else {
+              orphanChildren.push(c);
+            }
+          }
+          const orderedCategories: Category[] = [];
+          for (const p of parentCategories) {
+            orderedCategories.push(p);
+            const children = childrenByParent.get(p.id) ?? [];
+            orderedCategories.push(...children);
+          }
+          orderedCategories.push(...orphanChildren);
 
-            <div className="grid grid-cols-1 gap-2 rounded-xl bg-slate-50 p-3 sm:grid-cols-5">
-              <select value={catType} onChange={(e) => setCatType(e.target.value as TransactionType)} className="rounded border border-slate-300 bg-white px-2 py-1.5">
-                <option value="income">収入</option>
-                <option value="expense">支出</option>
-              </select>
-              <select value={catParentId} onChange={(e) => setCatParentId(e.target.value)} className="rounded border border-slate-300 bg-white px-2 py-1.5">
-                <option value="">（大項目として追加）</option>
-                {data.categories
-                  .filter((c) => c.fund_id === selectedFundId && c.type === catType && !c.parent_id)
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>親: {p.name}</option>
+          const startEditCategory = (c: Category) => {
+            setEditingCatId(c.id);
+            setEditingCatName(c.name);
+            setEditingCatSort(String(c.sort_order));
+          };
+
+          const saveEditCategory = async (c: Category) => {
+            const nextName = editingCatName.trim();
+            if (!nextName) return;
+            await callAction(
+              {
+                action: "upsert_category",
+                category: {
+                  ...c,
+                  name: nextName,
+                  sort_order: Number(editingCatSort || c.sort_order),
+                },
+              },
+              `カテゴリ名を「${nextName}」に更新しました`
+            );
+            setEditingCatId(null);
+          };
+
+          const handleDeleteCategory = async (c: Category) => {
+            if (!confirm(`カテゴリ「${c.name}」を削除しますか？\n（※取引や申請で使用中の場合は削除できません）`)) {
+              return;
+            }
+            await callAction(
+              { action: "delete_category", category_id: c.id },
+              `カテゴリ「${c.name}」を削除しました`
+            );
+            if (editingCatId === c.id) setEditingCatId(null);
+          };
+
+          return (
+            <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-slate-800">カテゴリ管理（大項目・小項目）</h2>
+                <select
+                  value={selectedFundId}
+                  onChange={(e) => {
+                    setSelectedFundId(e.target.value);
+                    setCatParentId("");
+                    setEditingCatId(null);
+                  }}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 font-bold"
+                >
+                  {data.funds.map((f) => (
+                    <option key={f.id} value={f.id}>{f.name}</option>
                   ))}
-              </select>
-              <input
-                value={catName}
-                onChange={(e) => setCatName(e.target.value)}
-                placeholder="カテゴリ名称"
-                className="rounded border border-slate-300 bg-white px-2 py-1.5"
-              />
-              <input
-                type="number"
-                value={catSort}
-                onChange={(e) => setCatSort(e.target.value)}
-                placeholder="並び順"
-                className="rounded border border-slate-300 bg-white px-2 py-1.5"
-              />
-              <button
-                onClick={() => {
-                  if (!catName.trim()) return;
-                  callAction(
-                    {
-                      action: "upsert_category",
-                      category: {
-                        fund_id: selectedFundId,
-                        type: catType,
-                        name: catName,
-                        parent_id: catParentId || null,
-                        sort_order: Number(catSort || 100),
-                        is_active: true,
-                      },
-                    },
-                    `カテゴリ「${catName}」を追加しました`
-                  );
-                  setCatName("");
-                }}
-                className="rounded-lg bg-[#ffc6c1] px-3 py-1.5 font-bold text-[#4a1d1f] hover:bg-[#f6afa8]"
-              >
-                追加
-              </button>
-            </div>
+                </select>
+              </div>
 
-            <div className="divide-y divide-slate-100">
-              {data.categories
-                .filter((c) => c.fund_id === selectedFundId)
-                .map((c) => (
-                  <div key={c.id} className="flex items-center justify-between py-2">
-                    <div>
-                      <span className={`mr-2 rounded px-1.5 py-0.5 text-[10px] font-bold ${c.type === "income" ? "bg-blue-100 text-blue-800" : "bg-rose-100 text-rose-800"}`}>
-                        {c.type === "income" ? "収入" : "支出"}
-                      </span>
-                      <span className={c.parent_id ? "ml-4 text-slate-600" : "font-bold text-slate-900"}>
-                        {c.parent_id ? `└ ${c.name}` : c.name}
-                      </span>
-                      <span className="ml-2 text-[10px] text-slate-400">順:{c.sort_order}</span>
-                    </div>
-                    <button
-                      onClick={() =>
-                        callAction(
-                          { action: "upsert_category", category: { ...c, is_active: !c.is_active } },
-                          `カテゴリ「${c.name}」を${!c.is_active ? "有効" : "無効"}にしました`
-                        )
-                      }
-                      className={`rounded px-2.5 py-1 text-[11px] font-semibold ${
-                        c.is_active ? "bg-emerald-50 text-emerald-700" : "bg-slate-200 text-slate-600"
-                      }`}
-                    >
-                      {c.is_active ? "有効" : "無効"}
-                    </button>
+              {/* 収入 / 支出 セクション切替タブ */}
+              <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatType("income");
+                    setCatParentId("");
+                    setEditingCatId(null);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-bold transition ${
+                    catType === "income"
+                      ? "border-blue-300 bg-blue-50 text-blue-900 shadow-2xs"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  <span>収入カテゴリ</span>
+                  <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] text-blue-800">
+                    {incomeCount}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatType("expense");
+                    setCatParentId("");
+                    setEditingCatId(null);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-bold transition ${
+                    catType === "expense"
+                      ? "border-rose-300 bg-rose-50 text-rose-900 shadow-2xs"
+                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  <span>支出カテゴリ</span>
+                  <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] text-rose-800">
+                    {expenseCount}
+                  </span>
+                </button>
+              </div>
+
+              {/* 新規追加フォーム（選択中の収入／支出に追加） */}
+              <div className="space-y-2 rounded-xl bg-slate-50 p-3">
+                <div className="font-bold text-slate-700">
+                  {catType === "income" ? "収入カテゴリを新規追加" : "支出カテゴリを新規追加"}
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+                  <select
+                    value={catParentId}
+                    onChange={(e) => setCatParentId(e.target.value)}
+                    className="rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                  >
+                    <option value="">（大項目として追加）</option>
+                    {parentCategories.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        親: {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    value={catName}
+                    onChange={(e) => setCatName(e.target.value)}
+                    placeholder="カテゴリ名称"
+                    className="rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                  />
+                  <input
+                    type="number"
+                    value={catSort}
+                    onChange={(e) => setCatSort(e.target.value)}
+                    placeholder="並び順"
+                    className="rounded border border-slate-300 bg-white px-2.5 py-1.5"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!catName.trim()) return;
+                      callAction(
+                        {
+                          action: "upsert_category",
+                          category: {
+                            fund_id: selectedFundId,
+                            type: catType,
+                            name: catName,
+                            parent_id: catParentId || null,
+                            sort_order: Number(catSort || 100),
+                            is_active: true,
+                          },
+                        },
+                        `${catType === "income" ? "収入" : "支出"}カテゴリ「${catName}」を追加しました`
+                      );
+                      setCatName("");
+                    }}
+                    className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#ffc6c1] px-3 py-1.5 font-bold text-[#4a1d1f] hover:bg-[#f6afa8]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    追加
+                  </button>
+                </div>
+              </div>
+
+              {/* カテゴリ一覧（階層順・編集／有効切替／削除） */}
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                {orderedCategories.length === 0 ? (
+                  <div className="p-6 text-center text-slate-400">
+                    {catType === "income" ? "収入" : "支出"}カテゴリはまだ登録されていません
                   </div>
-                ))}
+                ) : (
+                  orderedCategories.map((c) => {
+                    const isEditing = editingCatId === c.id;
+                    const hasChildren = (childrenByParent.get(c.id)?.length ?? 0) > 0;
+                    const deleteDisabled = Boolean(c.system_key) || hasChildren;
+                    const deleteTitle = c.system_key
+                      ? "基本計算用カテゴリのため削除できません（名前変更・無効化は可能）"
+                      : hasChildren
+                        ? "小項目があるため削除できません（先に小項目を削除してください）"
+                        : "このカテゴリを削除";
+
+                    return (
+                      <div
+                        key={c.id}
+                        className={`flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 ${
+                          !c.is_active ? "bg-slate-50/70" : "hover:bg-slate-50/60"
+                        }`}
+                      >
+                        {isEditing ? (
+                          <div className="flex flex-1 flex-wrap items-center gap-2">
+                            <span className={c.parent_id ? "ml-4 text-slate-400" : "text-slate-400"}>
+                              {c.parent_id ? "└" : "●"}
+                            </span>
+                            <input
+                              type="text"
+                              value={editingCatName}
+                              onChange={(e) => setEditingCatName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  saveEditCategory(c);
+                                } else if (e.key === "Escape") {
+                                  setEditingCatId(null);
+                                }
+                              }}
+                              autoFocus
+                              className="min-w-[160px] flex-1 rounded border border-[#d98c84] bg-white px-2.5 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#ffc6c1]"
+                              placeholder="カテゴリ名"
+                            />
+                            <label className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                              順:
+                              <input
+                                type="number"
+                                value={editingCatSort}
+                                onChange={(e) => setEditingCatSort(e.target.value)}
+                                className="w-16 rounded border border-slate-300 bg-white px-2 py-1 text-right text-xs tabular-nums"
+                              />
+                            </label>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => saveEditCategory(c)}
+                                className="inline-flex items-center gap-1 rounded bg-[#ffc6c1] px-2.5 py-1 text-[11px] font-bold text-[#4a1d1f] hover:bg-[#f6afa8]"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                保存
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingCatId(null)}
+                                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-600 hover:bg-slate-100"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                                取消
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={
+                                  c.parent_id
+                                    ? `ml-5 ${c.is_active ? "text-slate-700" : "text-slate-400 line-through"}`
+                                    : `font-bold ${c.is_active ? "text-slate-900" : "text-slate-400 line-through"}`
+                                }
+                              >
+                                {c.parent_id ? `└ ${c.name}` : c.name}
+                              </span>
+                              <span className="text-[10px] text-slate-400">順:{c.sort_order}</span>
+                              {c.system_key && (
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
+                                  システム連動
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => startEditCategory(c)}
+                                className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                名前編集
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  callAction(
+                                    { action: "upsert_category", category: { ...c, is_active: !c.is_active } },
+                                    `カテゴリ「${c.name}」を${!c.is_active ? "有効" : "無効"}にしました`
+                                  )
+                                }
+                                className={`rounded px-2.5 py-1 text-[11px] font-semibold ${
+                                  c.is_active
+                                    ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                                    : "bg-slate-200 text-slate-600 hover:bg-slate-300"
+                                }`}
+                              >
+                                {c.is_active ? "有効" : "無効"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deleteDisabled}
+                                title={deleteTitle}
+                                onClick={() => handleDeleteCategory(c)}
+                                className="inline-flex items-center gap-1 rounded border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-300"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                削除
+                              </button>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                ※ すでに取引や申請で使用されているカテゴリ、および「システム連動」カテゴリは履歴保護のため削除できません（名前変更や「無効」への切替は可能です）。
+              </p>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* TAB 5: 会計区分（Amour / HoG / 新規臨時会計） */}
         {data && tab === "funds" && (

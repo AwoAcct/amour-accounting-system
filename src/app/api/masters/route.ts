@@ -91,6 +91,10 @@ export async function POST(req: Request) {
         );
         return NextResponse.json({ category: cat });
       }
+      case "delete_category": {
+        await store.deleteCategory(actor, String(body.category_id));
+        return NextResponse.json({ ok: true });
+      }
       case "upsert_budgets": {
         await store.upsertBudgets(
           actor,

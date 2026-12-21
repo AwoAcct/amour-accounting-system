@@ -2013,35 +2013,89 @@ export class DataRepository {
     actor: ActorContext,
     input: Partial<Category> & { fund_id: string; type: TransactionType; name: string }
   ): Promise<Category> {
+    const trimmedName = input.name.trim();
+    if (!trimmedName) {
+      throw new Error("カテゴリ名を入力してください");
+    }
+    const db = await this.getFullSnapshot();
+    const existing = input.id ? db.categories.find((c) => c.id === input.id) : undefined;
     const now = new Date().toISOString();
     const cat: Category = {
-      id: input.id || crypto.randomUUID(),
-      fund_id: input.fund_id,
-      type: input.type,
-      name: input.name.trim(),
-      parent_id: input.parent_id || null,
-      system_key: input.system_key ?? null,
-      sort_order: input.sort_order ?? 100,
-      is_active: input.is_active ?? true,
-      created_at: input.created_at || now,
+      id: existing?.id || input.id || crypto.randomUUID(),
+      fund_id: existing?.fund_id ?? input.fund_id,
+      type: existing?.type ?? input.type,
+      name: trimmedName,
+      parent_id: input.parent_id !== undefined ? input.parent_id || null : (existing?.parent_id ?? null),
+      system_key: existing ? existing.system_key : (input.system_key ?? null),
+      sort_order: input.sort_order ?? existing?.sort_order ?? 100,
+      is_active: input.is_active ?? existing?.is_active ?? true,
+      created_at: existing?.created_at || input.created_at || now,
     };
+    const beforeData = existing
+      ? { name: existing.name, sort_order: existing.sort_order, is_active: existing.is_active }
+      : null;
+    const afterData = { name: cat.name, type: cat.type, sort_order: cat.sort_order, is_active: cat.is_active };
+
     if (this.mode === "local") {
       mutateLocalDb((state) => {
         const idx = state.categories.findIndex((c) => c.id === cat.id);
         if (idx >= 0) state.categories[idx] = { ...state.categories[idx], ...cat };
         else state.categories.push(cat);
-        addAuditLogToState(state, actor, "category.upsert", "category", cat.id, null, {
-          name: cat.name,
-          type: cat.type,
-          is_active: cat.is_active,
-        });
+        addAuditLogToState(state, actor, "category.upsert", "category", cat.id, beforeData, afterData);
       });
     } else {
       const admin = getSupabaseAdmin();
-      await admin.from("categories").upsert(cat, { onConflict: "id" });
-      await insertSupabaseAuditLog(actor, "category.upsert", "category", cat.id, null, { name: cat.name });
+      const { error } = await admin.from("categories").upsert(cat, { onConflict: "id" });
+      if (error) throw new Error(error.message);
+      await insertSupabaseAuditLog(actor, "category.upsert", "category", cat.id, beforeData, afterData);
     }
     return cat;
+  }
+
+  async deleteCategory(actor: ActorContext, categoryId: string): Promise<void> {
+    const db = await this.getFullSnapshot();
+    const target = db.categories.find((c) => c.id === categoryId);
+    if (!target) throw new Error("カテゴリが見つかりません");
+
+    if (target.system_key) {
+      throw new Error(
+        "このカテゴリはシステムの基本計算（団費・入団金・繰越金等）に使用されるため削除できません。名前の変更や無効化をご利用ください。"
+      );
+    }
+    if (db.categories.some((c) => c.parent_id === categoryId)) {
+      throw new Error("このカテゴリには小項目が紐づいているため削除できません。先に小項目を削除してください。");
+    }
+    if (db.transactions.some((t) => t.category_id === categoryId)) {
+      throw new Error(
+        "このカテゴリは既存の取引で使用されているため削除できません。今後使用しない場合は『無効』に切り替えてください。"
+      );
+    }
+    if (db.requests.some((r) => r.category_id === categoryId)) {
+      throw new Error(
+        "このカテゴリは既存の申請で使用されているため削除できません。今後使用しない場合は『無効』に切り替えてください。"
+      );
+    }
+
+    const beforeData = {
+      name: target.name,
+      type: target.type,
+      fund_id: target.fund_id,
+      parent_id: target.parent_id,
+    };
+
+    if (this.mode === "local") {
+      mutateLocalDb((state) => {
+        state.categories = state.categories.filter((c) => c.id !== categoryId);
+        state.budgets = state.budgets.filter((b) => b.category_id !== categoryId);
+        state.report_notes = state.report_notes.filter((n) => n.category_id !== categoryId);
+        addAuditLogToState(state, actor, "category.delete", "category", categoryId, beforeData, null);
+      });
+    } else {
+      const admin = getSupabaseAdmin();
+      const { error } = await admin.from("categories").delete().eq("id", categoryId);
+      if (error) throw new Error(error.message);
+      await insertSupabaseAuditLog(actor, "category.delete", "category", categoryId, beforeData, null);
+    }
   }
 
   async upsertBudgets(
