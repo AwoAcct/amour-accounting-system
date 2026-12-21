@@ -5,11 +5,25 @@ import { CalendarRange, Copy, KeyRound, Plus, RefreshCw, Trash2, UserCheck, User
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { MEMBER_CATEGORIES, PARTS, ROLES } from "@/lib/constants";
-import { formatMonthShort, getDefaultFiscalYear, getFiscalYearMonths, getTodayIso } from "@/lib/domain/fiscal";
+import {
+  computeNextMonth,
+  formatMonthShort,
+  getDefaultFiscalYear,
+  getFiscalYearMonths,
+  getTodayIso,
+} from "@/lib/domain/fiscal";
 import type { MemberCategory, MemberPeriod, MemberPeriodStatus, PublicMember, Role } from "@/lib/types";
 
 interface MemberWithPeriods extends PublicMember {
   periods: MemberPeriod[];
+}
+
+function getCurrentPeriod(periods: MemberPeriod[]): MemberPeriod | undefined {
+  const currentYm = getTodayIso().slice(0, 7);
+  const matching = periods.find(
+    (p) => p.start_month <= currentYm && (!p.end_month || p.end_month >= currentYm)
+  );
+  return matching ?? periods[0];
 }
 
 export default function MembersPage() {
@@ -67,7 +81,7 @@ export default function MembersPage() {
       setMembers(list);
       const map: Record<string, { category: MemberCategory; status: MemberPeriodStatus }> = {};
       for (const m of list.filter((x) => x.status === "active")) {
-        const latest = m.periods[0];
+        const latest = getCurrentPeriod(m.periods);
         map[m.id] = {
           category: latest?.category ?? "社会人",
           status: latest?.status ?? "在団",
@@ -105,8 +119,9 @@ export default function MembersPage() {
     setEEntranceExempt(Boolean(m.entrance_fee_exempt));
     setEExemptMonths(m.exempt_months ?? []);
     if (fiscalYears.length > 0) setExemptPickerYear(getDefaultFiscalYear(fiscalYears));
-    setPCategory(m.periods[0]?.category ?? "社会人");
-    setPStatus(m.periods[0]?.status ?? "在団");
+    const currentPeriod = getCurrentPeriod(m.periods);
+    setPCategory(currentPeriod?.category ?? "社会人");
+    setPStatus(currentPeriod?.status ?? "在団");
     setMsg(null);
   };
 
@@ -213,7 +228,13 @@ export default function MembersPage() {
       setMsg({ type: "err", text: d.error || "在籍期間の追加に失敗しました" });
       return;
     }
-    setMsg({ type: "ok", text: "新しい在籍期間を追加しました（過去月の請求額は変更されません）" });
+    setMsg({
+      type: "ok",
+      text: d.autoResumedPeriod
+        ? `休団期間を追加し、翌月（${d.autoResumedPeriod.start_month}）からの在団期間を自動で作成しました`
+        : "新しい在籍期間を追加しました（過去月の請求額は変更されません）",
+    });
+    setPEndMonth("");
     const updatedList = await load();
     const refreshed = updatedList.find((m) => m.id === editing.id) ?? null;
     setEditing(refreshed);
@@ -775,6 +796,13 @@ export default function MembersPage() {
                     </select>
                   </div>
                 </div>
+                {pStatus === "休団" && (
+                  <p className="rounded bg-purple-50 px-2.5 py-1.5 text-[11px] text-purple-800">
+                    {pEndMonth && /^\d{4}-\d{2}$/.test(pEndMonth)
+                      ? `終了月の翌月（${computeNextMonth(pEndMonth)}）から、自動で「在団（${pCategory}）」期間が作成されます。`
+                      : "終了月を指定すると、終了月の翌月から自動で「在団」期間が作成されます。"}
+                  </p>
+                )}
                 <button type="submit" className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white">
                   <Plus className="h-3.5 w-3.5" />
                   期間を追加
@@ -789,7 +817,7 @@ export default function MembersPage() {
         {/* モバイル・狭いウィンドウ用 団員カード一覧 */}
         <div className="space-y-2 md:hidden">
           {members.map((m, idx) => {
-            const latest = m.periods[0];
+            const latest = getCurrentPeriod(m.periods);
             const isPartStart = idx > 0 && members[idx - 1].part !== m.part;
             return (
               <React.Fragment key={m.id}>
@@ -879,7 +907,7 @@ export default function MembersPage() {
             </thead>
             <tbody>
               {members.map((m, idx) => {
-                const latest = m.periods[0];
+                const latest = getCurrentPeriod(m.periods);
                 const isPartEnd = idx < members.length - 1 && members[idx + 1].part !== m.part;
                 return (
                   <tr

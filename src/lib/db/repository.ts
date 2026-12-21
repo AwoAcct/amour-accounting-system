@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { buildDuesMatrixForYear, calculateTotalExpectedDues } from "../domain/dues";
 import { computeFundBalancesForYear } from "../domain/financials";
-import { getFiscalYearFromDate, getMonthFromDate } from "../domain/fiscal";
+import { computeNextMonth, getFiscalYearFromDate, getMonthFromDate } from "../domain/fiscal";
 import { isPermissionLocked, validateMinimumAuthorities } from "../domain/permissions";
 import {
   generateInitialPassword,
@@ -723,89 +723,148 @@ export class DataRepository {
     actor: ActorContext,
     memberId: string,
     input: { start_month: string; end_month?: string | null; status: MemberPeriodStatus; category: MemberCategory }
-  ): Promise<MemberPeriod> {
+  ): Promise<{ period: MemberPeriod; autoResumedPeriod: MemberPeriod | null }> {
     if (!/^\d{4}-\d{2}$/.test(input.start_month)) {
       throw new Error("開始月は YYYY-MM 形式で指定してください");
     }
-    if (input.end_month && input.end_month < input.start_month) {
+    const normalizedEndMonth = input.end_month ? input.end_month.trim() : null;
+    if (normalizedEndMonth && !/^\d{4}-\d{2}$/.test(normalizedEndMonth)) {
+      throw new Error("終了月は YYYY-MM 形式で指定してください");
+    }
+    if (normalizedEndMonth && normalizedEndMonth < input.start_month) {
       throw new Error("終了月は開始月以降を指定してください");
     }
     const prevMonth = computePreviousMonth(input.start_month);
     const now = new Date().toISOString();
+    const db = await this.getFullSnapshot();
+    const member = db.members.find((m) => m.id === memberId);
+    const existingPeriods = db.member_periods.filter((p) => p.member_id === memberId);
+
+    // 開始月より前から始まり、今回の開始月以降まで続いている期間を前月で締める
+    const periodsToClose = existingPeriods.filter(
+      (p) => p.start_month < input.start_month && (!p.end_month || p.end_month >= input.start_month)
+    );
+    const sameMonthExisting = existingPeriods.find((p) => p.start_month === input.start_month) ?? null;
+
     const newPeriod: MemberPeriod = {
-      id: crypto.randomUUID(),
+      id: sameMonthExisting?.id ?? crypto.randomUUID(),
       member_id: memberId,
       start_month: input.start_month,
-      end_month: input.end_month || null,
+      end_month: normalizedEndMonth,
       status: input.status,
       category: input.category,
       created_at: now,
     };
 
+    // 休団期間に終了月が指定された場合、終了月の翌月から自動で「在団」期間を作成する
+    let autoResumedPeriod: MemberPeriod | null = null;
+    if (input.status === "休団" && normalizedEndMonth) {
+      const resumeMonth = computeNextMonth(normalizedEndMonth);
+      const leaveYm =
+        member?.status === "resigned" && member.leave_date ? member.leave_date.slice(0, 7) : null;
+      const canResume = !leaveYm || leaveYm >= resumeMonth;
+
+      if (canResume) {
+        const closedIds = new Set(periodsToClose.map((p) => p.id));
+        const alreadyCovered = existingPeriods.some((p) => {
+          if (closedIds.has(p.id) || (sameMonthExisting && p.id === sameMonthExisting.id)) return false;
+          return p.start_month <= resumeMonth && (!p.end_month || p.end_month >= resumeMonth);
+        });
+
+        if (!alreadyCovered) {
+          const nextScheduled = existingPeriods
+            .filter(
+              (p) =>
+                !closedIds.has(p.id) &&
+                (!sameMonthExisting || p.id !== sameMonthExisting.id) &&
+                p.start_month > resumeMonth
+            )
+            .sort((a, b) => a.start_month.localeCompare(b.start_month))[0];
+
+          let resumeEndMonth: string | null = nextScheduled
+            ? computePreviousMonth(nextScheduled.start_month)
+            : null;
+          if (leaveYm && (!resumeEndMonth || leaveYm < resumeEndMonth)) {
+            resumeEndMonth = leaveYm;
+          }
+
+          autoResumedPeriod = {
+            id: crypto.randomUUID(),
+            member_id: memberId,
+            start_month: resumeMonth,
+            end_month: resumeEndMonth,
+            status: "在団",
+            category: input.category,
+            created_at: new Date(Date.now() + 1).toISOString(),
+          };
+        }
+      }
+    }
+
+    const auditAfter = {
+      start_month: input.start_month,
+      end_month: normalizedEndMonth,
+      status: input.status,
+      category: input.category,
+      ...(autoResumedPeriod ? { auto_resumed_start_month: autoResumedPeriod.start_month } : {}),
+    };
+
     if (this.mode === "local") {
       mutateLocalDb((state) => {
-        // 同じ開始月の期間があれば上書き更新し、それより前の未終了期間は前月で閉じる
-        const sameMonth = state.member_periods.find(
-          (p) => p.member_id === memberId && p.start_month === input.start_month
-        );
-        if (sameMonth) {
-          sameMonth.end_month = input.end_month || null;
-          sameMonth.status = input.status;
-          sameMonth.category = input.category;
-          sameMonth.created_at = now;
-        } else {
-          for (const p of state.member_periods) {
-            if (p.member_id === memberId && !p.end_month && p.start_month < input.start_month) {
-              p.end_month = prevMonth;
-            }
+        for (const closeTarget of periodsToClose) {
+          const target = state.member_periods.find((p) => p.id === closeTarget.id);
+          if (target) target.end_month = prevMonth;
+        }
+        if (sameMonthExisting) {
+          const target = state.member_periods.find((p) => p.id === sameMonthExisting.id);
+          if (target) {
+            target.end_month = normalizedEndMonth;
+            target.status = input.status;
+            target.category = input.category;
+            target.created_at = now;
           }
+        } else {
           state.member_periods.push(newPeriod);
         }
-        addAuditLogToState(state, actor, "member_period.add", "member", memberId, null, {
-          start_month: input.start_month,
-          end_month: input.end_month ?? null,
-          status: input.status,
-          category: input.category,
-        });
+        if (autoResumedPeriod) {
+          state.member_periods.push(autoResumedPeriod);
+        }
+        addAuditLogToState(state, actor, "member_period.add", "member", memberId, null, auditAfter);
       });
     } else {
       const admin = getSupabaseAdmin();
-      const { data: existingSame } = await admin
-        .from("member_periods")
-        .select("id")
-        .eq("member_id", memberId)
-        .eq("start_month", input.start_month)
-        .maybeSingle();
+      for (const closeTarget of periodsToClose) {
+        const { error: closeErr } = await admin
+          .from("member_periods")
+          .update({ end_month: prevMonth })
+          .eq("id", closeTarget.id);
+        if (closeErr) throw new Error(closeErr.message);
+      }
 
-      if (existingSame) {
+      if (sameMonthExisting) {
         const { error } = await admin
           .from("member_periods")
           .update({
-            end_month: input.end_month || null,
+            end_month: normalizedEndMonth,
             status: input.status,
             category: input.category,
             created_at: now,
           })
-          .eq("id", existingSame.id);
+          .eq("id", sameMonthExisting.id);
         if (error) throw new Error(error.message);
       } else {
-        await admin
-          .from("member_periods")
-          .update({ end_month: prevMonth })
-          .eq("member_id", memberId)
-          .is("end_month", null)
-          .lt("start_month", input.start_month);
         const { error } = await admin.from("member_periods").insert(newPeriod);
         if (error) throw new Error(error.message);
       }
-      await insertSupabaseAuditLog(actor, "member_period.add", "member", memberId, null, {
-        start_month: input.start_month,
-        end_month: input.end_month ?? null,
-        status: input.status,
-        category: input.category,
-      });
+
+      if (autoResumedPeriod) {
+        const { error: resumeErr } = await admin.from("member_periods").insert(autoResumedPeriod);
+        if (resumeErr) throw new Error(resumeErr.message);
+      }
+
+      await insertSupabaseAuditLog(actor, "member_period.add", "member", memberId, null, auditAfter);
     }
-    return newPeriod;
+    return { period: newPeriod, autoResumedPeriod };
   }
 
   async deleteMemberPeriod(actor: ActorContext, memberId: string, periodId: string): Promise<void> {

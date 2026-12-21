@@ -70,13 +70,13 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
       if (!body.start_month || !body.status || !body.category) {
         return NextResponse.json({ error: "開始月・状態・区分を指定してください" }, { status: 400 });
       }
-      const period = await store.addMemberPeriod(actor, id, {
+      const { period, autoResumedPeriod } = await store.addMemberPeriod(actor, id, {
         start_month: body.start_month,
         end_month: body.end_month ?? null,
         status: body.status,
         category: body.category,
       });
-      return NextResponse.json({ period });
+      return NextResponse.json({ period, autoResumedPeriod });
     }
 
     if (body.action === "delete_period") {

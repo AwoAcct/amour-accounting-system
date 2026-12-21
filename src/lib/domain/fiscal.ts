@@ -52,6 +52,17 @@ export function toYearMonth(dateStr: string): string {
   return dateStr.slice(0, 7);
 }
 
+export function computeNextMonth(yyyyMm: string): string {
+  const [yStr, mStr] = yyyyMm.split("-");
+  let y = Number(yStr);
+  let m = Number(mStr) + 1;
+  if (m === 13) {
+    m = 1;
+    y += 1;
+  }
+  return `${y}-${String(m).padStart(2, "0")}`;
+}
+
 /**
  * 会計報告書用：マイナスを「△」で表示（例: -1070 -> "△1,070"）
  */
