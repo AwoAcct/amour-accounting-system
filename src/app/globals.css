@@ -1,0 +1,24 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #fff9f8;
+  --surface: #ffffff;
+  --theme: #ffc6c1;
+  --theme-hover: #f6afa8;
+  --theme-soft: #fff0ee;
+  --theme-ink: #4a1d1f;
+  --theme-accent: #b84a45;
+  --theme-accent-dark: #9c3b36;
+  --border: #f2dcd9;
+}
+
+body {
+  background-color: var(--bg);
+  color: #2b1a1b;
+  font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

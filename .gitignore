@@ -1,0 +1,22 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js
+/.next/
+/out/
+
+# Local data & uploads (standalone mode)
+/.data/
+memo.md
+
+# Environment variables
+.env
+.env*.local
+
+# Debug / OS
+npm-debug.log*
+.DS_Store
+*.tsbuildinfo
+next-env.d.ts
