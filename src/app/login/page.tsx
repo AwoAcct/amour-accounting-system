@@ -5,12 +5,8 @@ import { useRouter } from "next/navigation";
 import { KeyRound, Lock, Music, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/components/AuthContext";
 
-const DEMO_ACCOUNTS = [
-  { id: "kaikei01", label: "会計アカウント", role: "会計 + 管理者", desc: "全権限・権限設定・システム管理" },
-];
-
 export default function LoginPage() {
-  const { refresh, storageMode, appEnv } = useAuth();
+  const { refresh, appEnv } = useAuth();
   const router = useRouter();
 
   const [loginId, setLoginId] = useState("");
@@ -139,37 +135,6 @@ export default function LoginPage() {
         <p className="mt-4 text-center text-[11px] text-slate-500">
           パスワードを忘れた場合は、会計または会計補佐へ再発行をご依頼ください。
         </p>
-
-        {storageMode === "local" && (
-          <div className="mt-6 border-t border-slate-200 pt-4">
-            <div className="mb-2 text-[11px] font-semibold text-slate-500">
-              テスト用アカウント（共通パスワード: <code className="rounded bg-slate-100 px-1 py-0.5 text-slate-800">amour2027</code>）
-            </div>
-            <div className="grid grid-cols-1 gap-1.5">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.id}
-                  type="button"
-                  onClick={() => {
-                    setLoginId(acc.id);
-                    setPassword("amour2027");
-                    setError("");
-                  }}
-                  className="flex items-center justify-between rounded-lg border border-slate-200 px-2.5 py-1.5 text-left text-xs transition hover:border-[#f2ada6] hover:bg-[#fff9f8]"
-                >
-                  <div>
-                    <span className="font-semibold text-slate-800">{acc.id}</span>
-                    <span className="ml-1.5 text-slate-500">({acc.label})</span>
-                    <div className="text-[10px] text-slate-400">{acc.desc}</div>
-                  </div>
-                  <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
-                    {acc.role}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
