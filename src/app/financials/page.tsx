@@ -277,11 +277,11 @@ export default function FinancialsPage() {
 
         {/* TAB 1: 収支表（カテゴリ×月） */}
         {data && tab === "sheet" && (
-          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-2xs">
-            <table className="w-full min-w-[1100px] border-collapse text-xs">
+          <div className="overflow-x-auto rounded-2xl border border-slate-300 bg-white shadow-2xs">
+            <table className="w-full min-w-[1100px] border-collapse text-xs [&_td]:border [&_td]:border-slate-200 [&_th]:border [&_th]:border-slate-300/70">
               <thead>
                 <tr className="bg-[#ffc6c1] text-[#4a1d1f]">
-                  <th className="sticky left-0 z-10 bg-[#ffc6c1] px-3 py-2.5 text-left">項目</th>
+                  <th className="sticky left-0 z-10 bg-[#ffc6c1] px-3 py-2.5 text-left shadow-[inset_-1px_0_0_0_#cbd5e1]">項目</th>
                   <th className="px-2 py-2.5 text-right">予算額</th>
                   {FISCAL_MONTHS.map((m) => (
                     <th key={m} className="px-2 py-2.5 text-right">
@@ -293,7 +293,7 @@ export default function FinancialsPage() {
                   <th className="px-2.5 py-2.5 text-right">執行率</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 tabular-nums">
+              <tbody className="tabular-nums">
                 {/* 収入の部 */}
                 <tr className="bg-[#fff0ee] font-bold text-[#4a1d1f]">
                   <td colSpan={17} className="px-3 py-1.5">
@@ -302,7 +302,7 @@ export default function FinancialsPage() {
                 </tr>
                 {data.sheet.incomeRows.map((row) => (
                   <tr key={row.categoryId} className="hover:bg-slate-50">
-                    <td className="sticky left-0 bg-white px-3 py-2 font-medium text-slate-800 whitespace-nowrap">
+                    <td className="sticky left-0 bg-white px-3 py-2 font-medium text-slate-800 whitespace-nowrap shadow-[inset_-1px_0_0_0_#cbd5e1]">
                       {fundFilter === "all" && (
                         <span className="mr-1.5 rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-500">
                           {row.fundName}
@@ -330,7 +330,7 @@ export default function FinancialsPage() {
                   </tr>
                 ))}
                 <tr className="bg-slate-100 font-bold text-slate-900">
-                  <td className="sticky left-0 bg-slate-100 px-3 py-2">収入合計（繰越含む）</td>
+                  <td className="sticky left-0 bg-slate-100 px-3 py-2 shadow-[inset_-1px_0_0_0_#cbd5e1]">収入合計（繰越含む）</td>
                   <td className="px-2 py-2 text-right">{formatReportAmount(data.sheet.incomeBudgetTotal)}</td>
                   {FISCAL_MONTHS.map((m) => (
                     <td key={m} className="px-2 py-2 text-right">
@@ -356,7 +356,7 @@ export default function FinancialsPage() {
                 </tr>
                 {data.sheet.expenseRows.map((row) => (
                   <tr key={row.categoryId} className="hover:bg-slate-50">
-                    <td className="sticky left-0 bg-white px-3 py-2 font-medium text-slate-800 whitespace-nowrap">
+                    <td className="sticky left-0 bg-white px-3 py-2 font-medium text-slate-800 whitespace-nowrap shadow-[inset_-1px_0_0_0_#cbd5e1]">
                       {fundFilter === "all" && (
                         <span className="mr-1.5 rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-500">
                           {row.fundName}
@@ -384,7 +384,7 @@ export default function FinancialsPage() {
                   </tr>
                 ))}
                 <tr className="bg-slate-100 font-bold text-slate-900">
-                  <td className="sticky left-0 bg-slate-100 px-3 py-2">支出合計</td>
+                  <td className="sticky left-0 bg-slate-100 px-3 py-2 shadow-[inset_-1px_0_0_0_#cbd5e1]">支出合計</td>
                   <td className="px-2 py-2 text-right">{formatReportAmount(data.sheet.expenseBudgetTotal)}</td>
                   {FISCAL_MONTHS.map((m) => (
                     <td key={m} className="px-2 py-2 text-right">
@@ -404,7 +404,7 @@ export default function FinancialsPage() {
 
                 {/* 単月収支 & 累積残高 */}
                 <tr className="bg-amber-50/70 font-bold text-slate-900">
-                  <td className="sticky left-0 bg-amber-50/70 px-3 py-2">単月収支</td>
+                  <td className="sticky left-0 bg-amber-50 px-3 py-2 shadow-[inset_-1px_0_0_0_#cbd5e1]">単月収支</td>
                   <td className="px-2 py-2 text-right">-</td>
                   {FISCAL_MONTHS.map((m) => (
                     <td
@@ -424,7 +424,7 @@ export default function FinancialsPage() {
                   <td colSpan={2} />
                 </tr>
                 <tr className="bg-[#ffc6c1]/40 font-bold text-[#4a1d1f]">
-                  <td className="sticky left-0 bg-[#ffe4e1] px-3 py-2">
+                  <td className="sticky left-0 bg-[#ffe4e1] px-3 py-2 shadow-[inset_-1px_0_0_0_#cbd5e1]">
                     累積残高（期首繰越 {formatReportAmount(data.sheet.carryoverTotal)}）
                   </td>
                   <td className="px-2 py-2 text-right">-</td>
@@ -502,31 +502,31 @@ export default function FinancialsPage() {
                 <p className="py-4 text-center text-xs text-slate-400">比較対象の取引はありません</p>
               ) : (
                 <div className="overflow-x-auto">
-                  <table className="w-full text-xs tabular-nums">
+                  <table className="w-full border-collapse text-xs tabular-nums [&_td]:border [&_td]:border-slate-200 [&_th]:border [&_th]:border-slate-200">
                     <thead>
-                      <tr className="border-b border-slate-200 text-slate-500">
-                        <th className="py-2 text-left">区分 / カテゴリ</th>
-                        <th className="py-2 text-right">当月</th>
-                        <th className="py-2 text-right">前月</th>
-                        <th className="py-2 text-right">前月比</th>
-                        <th className="py-2 text-right">前年同月</th>
-                        <th className="py-2 text-right">前年同月比</th>
+                      <tr className="bg-slate-50 text-slate-600">
+                        <th className="px-2.5 py-2 text-left">区分 / カテゴリ</th>
+                        <th className="px-2.5 py-2 text-right">当月</th>
+                        <th className="px-2.5 py-2 text-right">前月</th>
+                        <th className="px-2.5 py-2 text-right">前月比</th>
+                        <th className="px-2.5 py-2 text-right">前年同月</th>
+                        <th className="px-2.5 py-2 text-right">前年同月比</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody>
                       {data.monthlyComparison.categoryDeltas.map((d) => (
-                        <tr key={d.categoryId}>
-                          <td className="py-2">
+                        <tr key={d.categoryId} className="hover:bg-slate-50">
+                          <td className="px-2.5 py-2">
                             <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px]">
                               {d.type === "income" ? "収入" : "支出"}
                             </span>
                             {d.label}
                           </td>
-                          <td className="py-2 text-right font-semibold">{formatYen(d.currentVal)}</td>
-                          <td className="py-2 text-right text-slate-500">{formatYen(d.prevMonthVal)}</td>
-                          <td className="py-2 text-right">{formatReportAmount(d.momDiff)}</td>
-                          <td className="py-2 text-right text-slate-500">{formatYen(d.prevYearVal)}</td>
-                          <td className="py-2 text-right">{formatReportAmount(d.yoyDiff)}</td>
+                          <td className="px-2.5 py-2 text-right font-semibold">{formatYen(d.currentVal)}</td>
+                          <td className="px-2.5 py-2 text-right text-slate-500">{formatYen(d.prevMonthVal)}</td>
+                          <td className="px-2.5 py-2 text-right">{formatReportAmount(d.momDiff)}</td>
+                          <td className="px-2.5 py-2 text-right text-slate-500">{formatYen(d.prevYearVal)}</td>
+                          <td className="px-2.5 py-2 text-right">{formatReportAmount(d.yoyDiff)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -580,32 +580,32 @@ export default function FinancialsPage() {
                 カテゴリ別 年度比較（{fiscalYear}年度 vs {compareYear}年度）
               </h3>
               <div className="overflow-x-auto">
-                <table className="w-full text-xs tabular-nums">
+                <table className="w-full border-collapse text-xs tabular-nums [&_td]:border [&_td]:border-slate-200 [&_th]:border [&_th]:border-slate-200">
                   <thead>
-                    <tr className="border-b border-slate-200 text-slate-500">
-                      <th className="py-2 text-left">カテゴリ</th>
-                      <th className="py-2 text-right">{compareYear}年度</th>
-                      <th className="py-2 text-right">{fiscalYear}年度</th>
-                      <th className="py-2 text-right">増減額</th>
-                      <th className="py-2 text-right">増減率</th>
+                    <tr className="bg-slate-50 text-slate-600">
+                      <th className="px-2.5 py-2 text-left">カテゴリ</th>
+                      <th className="px-2.5 py-2 text-right">{compareYear}年度</th>
+                      <th className="px-2.5 py-2 text-right">{fiscalYear}年度</th>
+                      <th className="px-2.5 py-2 text-right">増減額</th>
+                      <th className="px-2.5 py-2 text-right">増減率</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody>
                     {[
                       ...data.yearlyComparison.incomeComparison.map((r) => ({ ...r, section: "収入" })),
                       ...data.yearlyComparison.expenseComparison.map((r) => ({ ...r, section: "支出" })),
                     ].map((r) => (
-                      <tr key={r.categoryId}>
-                        <td className="py-2">
+                      <tr key={r.categoryId} className="hover:bg-slate-50">
+                        <td className="px-2.5 py-2">
                           <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px]">
                             {r.section}
                           </span>
                           {r.minorName ? `${r.majorName} / ${r.minorName}` : r.majorName}
                         </td>
-                        <td className="py-2 text-right text-slate-600">{formatYen(r.compareAmount)}</td>
-                        <td className="py-2 text-right font-semibold">{formatYen(r.baseAmount)}</td>
-                        <td className="py-2 text-right">{formatReportAmount(r.diff)}</td>
-                        <td className="py-2 text-right text-slate-500">
+                        <td className="px-2.5 py-2 text-right text-slate-600">{formatYen(r.compareAmount)}</td>
+                        <td className="px-2.5 py-2 text-right font-semibold">{formatYen(r.baseAmount)}</td>
+                        <td className="px-2.5 py-2 text-right">{formatReportAmount(r.diff)}</td>
+                        <td className="px-2.5 py-2 text-right text-slate-500">
                           {r.rate !== null ? `${r.rate > 0 ? "+" : ""}${r.rate}%` : "-"}
                         </td>
                       </tr>
