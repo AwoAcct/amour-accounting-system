@@ -62,6 +62,7 @@ export interface Member {
   leave_date?: string | null; // YYYY-MM-DD
   status: MemberAccountStatus;
   notification_email?: string | null;
+  bank_account_info?: string | null;
   must_change_password: boolean;
   failed_login_attempts: number;
   locked_until?: string | null;
@@ -175,6 +176,10 @@ export interface AccountingRequest {
   category_id?: string | null;
   fund_id: string;
   target_months: string[]; // YYYY-MM[]
+  include_entrance_fee?: boolean;
+  entrance_fee_amount?: number;
+  preferred_refund_method?: RefundMethod | null;
+  bank_account_info?: string | null;
   counterparty: string;
   description: string;
   status: RequestStatus;

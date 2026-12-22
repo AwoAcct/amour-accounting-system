@@ -2,16 +2,18 @@
 
 import React, { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AlertCircle, Camera, CheckCircle2, FileUp, Info } from "lucide-react";
+import { AlertCircle, Camera, CheckCircle2, FileUp, Info, Landmark } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { REQUEST_TYPE_LABELS } from "@/lib/constants";
 import { formatMonthFull, formatYen, getDefaultFiscalYear, getFiscalYearMonths, getTodayIso } from "@/lib/domain/fiscal";
-import type { Category, FeePlan, FiscalYear, Fund, RequestType } from "@/lib/types";
+import type { Category, FeePlan, FiscalYear, Fund, RefundMethod, RequestType } from "@/lib/types";
 
 interface DuesMonthBreakdown {
   month: string;
   amount: number;
+  paidAmount?: number;
+  remainingAmount?: number;
   status: "在団" | "休団" | null;
   category: string | null;
   applicable: boolean;
@@ -26,6 +28,7 @@ interface DuesCalcResponse {
   pendingMonths?: string[];
   exemptAll?: boolean;
   entranceExempt?: boolean;
+  entranceFeeAmount?: number;
   exemptMonths?: string[];
   notApplicableMonths?: string[];
   entrancePaid: boolean;
@@ -33,10 +36,10 @@ interface DuesCalcResponse {
 }
 
 const REQUEST_TYPES: Array<{ value: RequestType; label: string; desc: string }> = [
-  { value: "dues_payment", label: "団費の支払い", desc: "対象月を選択すると金額が自動提案されます" },
-  { value: "entrance_fee", label: "入団費の支払い", desc: "入団時の一律1,000円（入団金）" },
+  { value: "dues_payment", label: "団費の支払い", desc: "対象月を選択すると金額が自動提案されます（入団費の同時申請も可）" },
+  { value: "entrance_fee", label: "入団費の支払い", desc: "入団費のみ単独申請する場合（一律1,000円）" },
   { value: "other_income", label: "その他の入金", desc: "体験費・協賛金・HoG参加費など" },
-  { value: "reimbursement", label: "立替精算の請求", desc: "楽譜・備品などの立替払い（返金対象）" },
+  { value: "reimbursement", label: "立替精算の請求", desc: "楽譜・備品などの立替払い（返金方法を選択可）" },
   { value: "transport_fee", label: "運搬費の申請", desc: "楽器運搬費および付随経費の請求（団の支出・返金対象）" },
   { value: "direct_payment", label: "直接支払いの報告", desc: "団口座からの直接支払い・振込報告" },
 ];
@@ -67,6 +70,10 @@ function RequestFormInner() {
     return m ? m.split(",").filter(Boolean) : [];
   });
   const [duesYear, setDuesYear] = useState<number>(2026);
+  const [includeEntranceFee, setIncludeEntranceFee] = useState<boolean>(false);
+  const [preferredRefundMethod, setPreferredRefundMethod] = useState<RefundMethod>("cash");
+  const [bankAccountInfo, setBankAccountInfo] = useState<string>("");
+  const [bankInitialized, setBankInitialized] = useState<boolean>(false);
   const [duesCalc, setDuesCalc] = useState<DuesCalcResponse | null>(null);
   const [files, setFiles] = useState<File[]>([]);
 
@@ -97,25 +104,37 @@ function RequestFormInner() {
     if (session?.member && !counterparty) {
       setCounterparty(session.member.name);
     }
-  }, [session, counterparty]);
+    if (session?.member && !bankInitialized) {
+      setBankAccountInfo(session.member.bank_account_info ?? "");
+      setBankInitialized(true);
+    }
+  }, [session, counterparty, bankInitialized]);
 
-  // 団費の対象月変更時に自動計算を呼び出す（第6章）
+  // 団費の対象月変更時に自動計算を呼び出す（第6章・一部納入残額＋入団費同時申請に対応）
   useEffect(() => {
     if (requestType !== "dues_payment" && requestType !== "entrance_fee") return;
     fetch("/api/requests/calculate-dues", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ target_months: selectedMonths, fiscal_year: duesYear }),
+      body: JSON.stringify({
+        target_months: selectedMonths,
+        fiscal_year: duesYear,
+        include_entrance_fee: includeEntranceFee,
+      }),
     })
       .then((r) => r.json())
       .then((d: DuesCalcResponse) => {
         setDuesCalc(d);
         if (requestType === "dues_payment") {
-          setAmount(selectedMonths.length > 0 ? String(d.total) : "");
+          const canAddEntrance =
+            includeEntranceFee && !d.entrancePaid && !d.entranceExempt && !d.entrancePending;
+          const entFee = canAddEntrance ? (d.entranceFeeAmount ?? 1000) : 0;
+          const totalSuggested = d.total + entFee;
+          setAmount(selectedMonths.length > 0 || canAddEntrance ? String(totalSuggested) : "");
         }
       })
       .catch(() => {});
-  }, [requestType, selectedMonths, duesYear]);
+  }, [requestType, selectedMonths, duesYear, includeEntranceFee]);
 
   // 入団費選択時に自動で1,000円（または当該年度料金）を提案
   useEffect(() => {
@@ -229,6 +248,15 @@ function RequestFormInner() {
       if (fundId) fd.append("fund_id", fundId);
       if (categoryId) fd.append("category_id", categoryId);
       fd.append("target_months", JSON.stringify(selectedMonths));
+      if (requestType === "dues_payment" && includeEntranceFee) {
+        fd.append("include_entrance_fee", "true");
+      }
+      if (requestType === "reimbursement" || requestType === "transport_fee") {
+        fd.append("preferred_refund_method", preferredRefundMethod);
+        if (preferredRefundMethod === "bank_transfer" && bankAccountInfo.trim()) {
+          fd.append("bank_account_info", bankAccountInfo.trim());
+        }
+      }
       fd.append("counterparty", counterparty);
       fd.append("description", description);
       const resubmitFrom = searchParams.get("resubmit");
@@ -418,7 +446,9 @@ function RequestFormInner() {
                               : isNotApplicable
                                 ? "対象外"
                                 : info
-                                  ? `${info.amount.toLocaleString("ja-JP")}円`
+                                  ? (info.paidAmount ?? 0) > 0 && (info.remainingAmount ?? info.amount) < info.amount
+                                    ? `残${(info.remainingAmount ?? info.amount).toLocaleString("ja-JP")}円`
+                                    : `${info.amount.toLocaleString("ja-JP")}円`
                                   : "…"}
                       </div>
                     </button>
@@ -426,13 +456,50 @@ function RequestFormInner() {
                 })}
               </div>
 
-              {duesCalc && selectedMonths.length > 0 && (
+              {/* 入団費の同時申請チェック（未納・未免除・未申請の団員に表示） */}
+              {duesCalc && !duesCalc.entrancePaid && !duesCalc.entranceExempt && !duesCalc.entrancePending && (
+                <label className="mt-3 flex cursor-pointer items-center gap-2.5 rounded-lg border border-[#f2ada6] bg-white px-3 py-2.5 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={includeEntranceFee}
+                    onChange={(e) => setIncludeEntranceFee(e.target.checked)}
+                    className="h-4 w-4 accent-[#b84a45]"
+                  />
+                  <div>
+                    <span className="font-bold text-[#4a1d1f]">
+                      入団費（{formatYen(duesCalc.entranceFeeAmount ?? 1000)}）も同時に申請する
+                    </span>
+                    <span className="ml-1.5 text-[11px] text-slate-500">
+                      ※ 帳簿には「入団金」と「団費」に分けて記録されます
+                    </span>
+                  </div>
+                </label>
+              )}
+
+              {duesCalc && (selectedMonths.length > 0 || includeEntranceFee) && (
                 <div className="mt-3 rounded-lg bg-white p-3 text-xs">
                   <div className="flex items-center justify-between font-bold text-[#4a1d1f]">
-                    <span>自動計算された請求額合計（{selectedMonths.length}ヶ月分）</span>
-                    <span className="text-base tabular-nums">{formatYen(duesCalc.total)}</span>
+                    <span>
+                      自動計算された請求額合計
+                      （{selectedMonths.length > 0 ? `団費 ${selectedMonths.length}ヶ月分` : ""}
+                      {selectedMonths.length > 0 && includeEntranceFee ? " ＋ " : ""}
+                      {includeEntranceFee ? "入団費" : ""}）
+                    </span>
+                    <span className="text-base tabular-nums">
+                      {formatYen(
+                        duesCalc.total +
+                          (includeEntranceFee && !duesCalc.entrancePaid && !duesCalc.entranceExempt
+                            ? (duesCalc.entranceFeeAmount ?? 1000)
+                            : 0)
+                      )}
+                    </span>
                   </div>
                   <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {includeEntranceFee && !duesCalc.entrancePaid && !duesCalc.entranceExempt && (
+                      <span className="rounded bg-[#fff0ee] px-2 py-0.5 text-[11px] font-semibold text-[#4a1d1f]">
+                        入団費: {formatYen(duesCalc.entranceFeeAmount ?? 1000)}
+                      </span>
+                    )}
                     {duesCalc.breakdown.map((b) => (
                       <span
                         key={b.month}
@@ -442,7 +509,9 @@ function RequestFormInner() {
                         {b.exempt
                           ? "免除 ¥0"
                           : b.applicable
-                            ? `${b.status === "休団" ? "休団費" : b.category} ${formatYen(b.amount)}`
+                            ? (b.paidAmount ?? 0) > 0
+                              ? `${b.status === "休団" ? "休団費" : b.category} 残${formatYen(b.remainingAmount ?? b.amount)}（既払${formatYen(b.paidAmount ?? 0)}）`
+                              : `${b.status === "休団" ? "休団費" : b.category} ${formatYen(b.amount)}`
                             : "対象外"}
                       </span>
                     ))}
@@ -561,10 +630,14 @@ function RequestFormInner() {
               />
               {requestType === "dues_payment" &&
                 duesCalc &&
-                selectedMonths.length > 0 &&
-                Number(amount) !== duesCalc.total && (
+                (selectedMonths.length > 0 || includeEntranceFee) &&
+                Number(amount) !==
+                  duesCalc.total +
+                    (includeEntranceFee && !duesCalc.entrancePaid && !duesCalc.entranceExempt
+                      ? (duesCalc.entranceFeeAmount ?? 1000)
+                      : 0) && (
                   <p className="mt-1 text-[11px] font-medium text-amber-700">
-                    ※自動計算額（{formatYen(duesCalc.total)}）と異なります。承認画面に警告が表示されます。
+                    ※自動計算額と異なる金額です。承認時は最も古い未納月から順に充当され、余剰分は次月以降へ繰り越されます。
                   </p>
                 )}
             </div>
@@ -590,6 +663,77 @@ function RequestFormInner() {
               />
             </div>
           </div>
+
+          {/* 返金方法・振込先口座情報（立替精算・運搬費の申請時） */}
+          {(requestType === "reimbursement" || requestType === "transport_fee") && (
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <Landmark className="h-4 w-4 text-[#b84a45]" />
+                希望する返金方法
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setPreferredRefundMethod("cash")}
+                  className={`rounded-lg border px-3 py-2.5 text-left text-xs transition ${
+                    preferredRefundMethod === "cash"
+                      ? "border-[#d98c84] bg-[#fff0ee] font-bold text-[#4a1d1f] ring-2 ring-[#ffc6c1]/60"
+                      : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                  }`}
+                >
+                  <div>現金手渡し</div>
+                  <div className="mt-0.5 text-[10px] font-normal text-slate-500">
+                    練習時などに会計から現金で受け取る
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreferredRefundMethod("bank_transfer")}
+                  className={`rounded-lg border px-3 py-2.5 text-left text-xs transition ${
+                    preferredRefundMethod === "bank_transfer"
+                      ? "border-[#d98c84] bg-[#fff0ee] font-bold text-[#4a1d1f] ring-2 ring-[#ffc6c1]/60"
+                      : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                  }`}
+                >
+                  <div>振込での返金</div>
+                  <div className="mt-0.5 text-[10px] font-normal text-slate-500">
+                    指定口座への振込で受け取る（※手数料は申請者負担）
+                  </div>
+                </button>
+              </div>
+
+              {preferredRefundMethod === "bank_transfer" && (
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                    <span>振込手数料は申請者負担です。あらかじめご了承ください。</span>
+                  </div>
+                  <div>
+                    <div className="mb-1 flex flex-wrap items-center justify-between gap-1">
+                      <label className="text-xs font-bold text-slate-700">
+                        振込先口座情報（任意）
+                      </label>
+                      {session?.member.bank_account_info && (
+                        <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                          アカウント登録済みの口座情報を引き継ぎました
+                        </span>
+                      )}
+                    </div>
+                    <textarea
+                      rows={2}
+                      value={bankAccountInfo}
+                      onChange={(e) => setBankAccountInfo(e.target.value)}
+                      placeholder="例: 〇〇銀行 〇〇支店 普通 1234567 ヤマダ タロウ（ゆうちょ銀行の場合は店名・預金種目・口座番号も可）"
+                      className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs focus:border-[#b84a45] focus:outline-none"
+                    />
+                    <p className="mt-1 text-[10px] text-slate-500">
+                      ※ 口座情報の入力は任意です。一度入力して申請するとアカウントに紐づけて保存され、次回以降の申請では自動で引き継がれます。
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* 5. 内容・備考 */}
           <div>

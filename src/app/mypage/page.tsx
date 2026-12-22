@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, KeyRound, RotateCcw, ShieldCheck, Wallet } from "lucide-react";
+import { CheckCircle2, KeyRound, Landmark, RotateCcw, ShieldCheck, Wallet } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
 import { REQUEST_STATUS_LABELS, REQUEST_TYPE_LABELS } from "@/lib/constants";
@@ -53,6 +53,16 @@ export default function MyPage() {
   const [totpSetup, setTotpSetup] = useState<{ secret: string; qrDataUrl: string } | null>(null);
   const [totpCode, setTotpCode] = useState("");
   const [totpMsg, setTotpMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  // Bank account info (linked to member account for reimbursements)
+  const [bankAccountInfo, setBankAccountInfo] = useState("");
+  const [bankMsg, setBankMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  useEffect(() => {
+    if (session?.member) {
+      setBankAccountInfo(session.member.bank_account_info ?? "");
+    }
+  }, [session?.member]);
 
   useEffect(() => {
     if (fiscalYears.length > 0) setSelectedYear(getDefaultFiscalYear(fiscalYears));
@@ -142,6 +152,23 @@ export default function MyPage() {
       setTotpMsg({ type: "ok", text: "二要素認証を無効化しました" });
       await refresh();
     }
+  };
+
+  const handleSaveBankAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBankMsg(null);
+    const res = await fetch("/api/auth/bank-account", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bank_account_info: bankAccountInfo }),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      setBankMsg({ type: "err", text: d.error || "保存に失敗しました" });
+      return;
+    }
+    setBankMsg({ type: "ok", text: "振込先口座情報を保存しました（次回の立替・運搬費申請から自動で引き継がれます）" });
+    await refresh();
   };
 
   const unrefundedTotal = unrefundedTxs.reduce((s, t) => s + t.amount, 0);
@@ -256,7 +283,13 @@ export default function MyPage() {
                                     : "対象外"}
                     </div>
                     <div className="mt-0.5 text-[10px] tabular-nums">
-                      {m.state === "exempt" ? "¥0" : m.applicable ? formatYen(m.paidAmount || m.expectedAmount) : "-"}
+                      {m.state === "exempt"
+                        ? "¥0"
+                        : !m.applicable
+                          ? "-"
+                          : m.paidAmount > 0 && m.remainingAmount > 0
+                            ? `済${formatYen(m.paidAmount)} / 残${formatYen(m.remainingAmount)}`
+                            : formatYen(m.paidAmount || m.expectedAmount)}
                     </div>
                   </div>
                 );
@@ -482,6 +515,41 @@ export default function MyPage() {
             )}
           </section>
         </div>
+
+        {/* 振込先口座情報（立替精算・運搬費返金用） */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
+          <h2 className="mb-1.5 flex items-center gap-2 text-sm font-bold text-slate-800">
+            <Landmark className="h-4 w-4 text-[#b84a45]" />
+            返金用 振込先口座情報（任意）
+          </h2>
+          <p className="mb-3 text-xs text-slate-500">
+            立替精算や運搬費の返金で「振込」を選択した際に使用される口座情報です。一度登録しておくと、次回以降の申請で入力を省略できます（※振込手数料は申請者負担となります）。
+          </p>
+          <form onSubmit={handleSaveBankAccount} className="space-y-3">
+            <textarea
+              rows={2}
+              value={bankAccountInfo}
+              onChange={(e) => setBankAccountInfo(e.target.value)}
+              placeholder="例: 〇〇銀行 〇〇支店 普通 1234567 ヤマダ タロウ（ゆうちょ銀行の場合は店名・預金種目・口座番号も可）"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+            {bankMsg && (
+              <div
+                className={`rounded-lg px-3 py-2 text-xs font-medium ${
+                  bankMsg.type === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-rose-50 text-rose-700"
+                }`}
+              >
+                {bankMsg.text}
+              </div>
+            )}
+            <button
+              type="submit"
+              className="rounded-lg bg-[#ffc6c1] px-4 py-2 text-xs font-bold text-[#4a1d1f] hover:bg-[#f6afa8]"
+            >
+              口座情報を保存
+            </button>
+          </form>
+        </section>
       </div>
       )}
     </AppShell>

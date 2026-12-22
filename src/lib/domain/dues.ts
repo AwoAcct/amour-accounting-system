@@ -1,6 +1,6 @@
 import { compareMembersByPartAndTenure } from "../constants";
 import type { AccountingRequest, DuesPayment, FeePlan, Member, MemberCategory, MemberPeriod } from "../types";
-import { getFiscalYearFromDate, getFiscalYearMonths, toYearMonth } from "./fiscal";
+import { computeNextMonth, getFiscalYearFromDate, getFiscalYearMonths, getTodayIso, toYearMonth } from "./fiscal";
 
 export const DEFAULT_FEE_PLAN: Omit<FeePlan, "fiscal_year" | "updated_at"> = {
   adult_fee: 3000,
@@ -48,6 +48,7 @@ export interface MonthlyDuesEvaluation {
   category: MemberCategory | null;
   expectedAmount: number;
   paidAmount: number;
+  remainingAmount: number;
   paidDate: string | null;
   paymentId: string | null;
   state: DuesCellState;
@@ -123,6 +124,163 @@ export function calculateExpectedMonthDues(
 }
 
 /**
+ * 団員ごとの月別既払合計マップ（取消済みを除く）
+ */
+export function getPaidAmountByMonth(
+  allPayments: DuesPayment[],
+  memberId: string
+): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const p of allPayments) {
+    if (p.cancelled_at || p.is_entrance_fee || p.member_id !== memberId || !p.target_month) continue;
+    map.set(p.target_month, (map.get(p.target_month) ?? 0) + p.amount);
+  }
+  return map;
+}
+
+export interface DuesAllocationItem {
+  month: string;
+  fiscal_year: number;
+  amount: number;
+  status: "在団" | "休団" | null;
+  becomesFullyPaid: boolean;
+}
+
+/**
+ * 団費支払額の月別充当計算（部分納入・過払いの翌月繰越に対応）
+ * - 自動計算残額と一致する場合は指定対象月にそのまま充当
+ * - 自動計算と異なる金額の場合は、最も古い未納／一部納入月から順に充当し、余剰分は次月以降へ回す
+ * - 休団月のみを指定した場合を除き、通常団費は休団月をスキップして在団（復帰）月から優先充当
+ */
+export function allocateDuesWaterfall(params: {
+  member: Pick<Member, "id" | "join_date" | "leave_date" | "dues_exempt" | "exempt_months">;
+  periods: MemberPeriod[];
+  feePlansByYear: Map<number, FeePlan>;
+  existingPayments: DuesPayment[];
+  targetMonths: string[];
+  paymentAmount: number;
+}): DuesAllocationItem[] {
+  const amount = Math.round(params.paymentAmount);
+  if (amount <= 0) return [];
+
+  const paidByMonth = getPaidAmountByMonth(params.existingPayments, params.member.id);
+  const sortedTargets = Array.from(new Set(params.targetMonths)).sort();
+
+  // 1. 指定対象月の残額合計と完全一致する場合は指定月へそのまま充当
+  if (sortedTargets.length > 0) {
+    const targetEvals = sortedTargets.map((month) => {
+      const calc = calculateExpectedMonthDues(params.member, params.periods, params.feePlansByYear, month);
+      const alreadyPaid = paidByMonth.get(month) ?? 0;
+      const need = calc.applicable ? Math.max(0, calc.amount - alreadyPaid) : 0;
+      return { month, calc, alreadyPaid, need };
+    });
+    const exactNeedTotal = targetEvals.reduce((s, x) => s + x.need, 0);
+    if (exactNeedTotal === amount && exactNeedTotal > 0) {
+      return targetEvals
+        .filter((x) => x.need > 0)
+        .map((x) => ({
+          month: x.month,
+          fiscal_year: getFiscalYearFromDate(`${x.month}-01`),
+          amount: x.need,
+          status: x.calc.status,
+          becomesFullyPaid: true,
+        }));
+    }
+  }
+
+  // 2. 自動計算と異なる金額の場合：最も古い未納／一部納入月から順に充当し、余剰分は次月以降へ回す
+  const earliestPeriod = [...params.periods].sort((a, b) => a.start_month.localeCompare(b.start_month))[0];
+  let scanStart = earliestPeriod?.start_month || toYearMonth(params.member.join_date);
+  if (sortedTargets[0] && sortedTargets[0] < scanStart) {
+    scanStart = sortedTargets[0];
+  }
+
+  const todayYm = toYearMonth(getTodayIso());
+  const latestRef = [todayYm, scanStart, sortedTargets[sortedTargets.length - 1] ?? scanStart].sort().pop()!;
+  let scanEnd = latestRef;
+  for (let i = 0; i < 36; i++) {
+    scanEnd = computeNextMonth(scanEnd);
+  }
+
+  interface CandidateMonth {
+    month: string;
+    status: "在団" | "休団";
+    expected: number;
+    alreadyPaid: number;
+    need: number;
+  }
+
+  const activeUnpaid: CandidateMonth[] = [];
+  const leaveUnpaid: CandidateMonth[] = [];
+
+  let cursor = scanStart;
+  let guard = 0;
+  while (cursor <= scanEnd && guard < 240) {
+    guard += 1;
+    const calc = calculateExpectedMonthDues(params.member, params.periods, params.feePlansByYear, cursor);
+    if (calc.applicable && calc.amount > 0 && calc.status) {
+      const alreadyPaid = paidByMonth.get(cursor) ?? 0;
+      const need = Math.max(0, calc.amount - alreadyPaid);
+      if (need > 0) {
+        const entry: CandidateMonth = {
+          month: cursor,
+          status: calc.status,
+          expected: calc.amount,
+          alreadyPaid,
+          need,
+        };
+        if (calc.status === "休団") leaveUnpaid.push(entry);
+        else activeUnpaid.push(entry);
+      }
+    }
+    cursor = computeNextMonth(cursor);
+  }
+
+  const targetOnlyLeave =
+    sortedTargets.length > 0 &&
+    sortedTargets.every(
+      (m) => calculateExpectedMonthDues(params.member, params.periods, params.feePlansByYear, m).status === "休団"
+    );
+
+  const candidates = targetOnlyLeave
+    ? [...leaveUnpaid, ...activeUnpaid]
+    : [...activeUnpaid, ...leaveUnpaid];
+
+  const allocations: DuesAllocationItem[] = [];
+  let remaining = amount;
+
+  for (const cand of candidates) {
+    if (remaining <= 0) break;
+    const alloc = Math.min(remaining, cand.need);
+    allocations.push({
+      month: cand.month,
+      fiscal_year: getFiscalYearFromDate(`${cand.month}-01`),
+      amount: alloc,
+      status: cand.status,
+      becomesFullyPaid: cand.alreadyPaid + alloc >= cand.expected,
+    });
+    remaining -= alloc;
+  }
+
+  if (remaining > 0) {
+    if (allocations.length > 0) {
+      allocations[allocations.length - 1].amount += remaining;
+    } else {
+      const fallbackMonth = sortedTargets[0] || todayYm;
+      allocations.push({
+        month: fallbackMonth,
+        fiscal_year: getFiscalYearFromDate(`${fallbackMonth}-01`),
+        amount: remaining,
+        status: null,
+        becomesFullyPaid: true,
+      });
+    }
+  }
+
+  return allocations;
+}
+
+/**
  * 複数対象月の合計請求額を算出（団費支払い申請の自動提案・承認時不一致チェック用）
  */
 export function calculateTotalExpectedDues(
@@ -182,6 +340,9 @@ export function buildDuesMatrixForYear(
         set.add(ym);
       }
       pendingDuesByMember.set(req.applicant_id, set);
+      if (req.include_entrance_fee) {
+        pendingEntranceMembers.add(req.applicant_id);
+      }
     } else if (req.request_type === "entrance_fee") {
       pendingEntranceMembers.add(req.applicant_id);
     }
@@ -213,8 +374,12 @@ export function buildDuesMatrixForYear(
 
     const months: MonthlyDuesEvaluation[] = fyMonths.map((month) => {
       const calc = calculateExpectedMonthDues(member, memberPeriods, feePlansByYear, month);
-      const payment = memberPayments.find((p) => !p.is_entrance_fee && p.target_month === month);
-      const isPending = !payment && Boolean(pendingMonthsForMember?.has(month));
+      const monthPayments = memberPayments.filter((p) => !p.is_entrance_fee && p.target_month === month);
+      const paidAmount = monthPayments.reduce((s, p) => s + p.amount, 0);
+      const latestPayment = monthPayments[monthPayments.length - 1] ?? null;
+      const isFullyPaid = calc.applicable && calc.amount > 0 && paidAmount >= calc.amount;
+      const remainingAmount = calc.applicable ? Math.max(0, calc.amount - paidAmount) : 0;
+      const isPending = !isFullyPaid && Boolean(pendingMonthsForMember?.has(month));
 
       let state: DuesCellState;
       if (calc.exempt) {
@@ -222,9 +387,9 @@ export function buildDuesMatrixForYear(
       } else if (!calc.applicable) {
         state = "not_applicable";
       } else if (calc.status === "休団") {
-        state = payment ? "on_leave_paid" : isPending ? "on_leave_pending" : "on_leave_unpaid";
+        state = isFullyPaid ? "on_leave_paid" : isPending ? "on_leave_pending" : "on_leave_unpaid";
       } else {
-        state = payment ? "paid" : isPending ? "pending" : "unpaid";
+        state = isFullyPaid ? "paid" : isPending ? "pending" : "unpaid";
       }
 
       return {
@@ -234,9 +399,10 @@ export function buildDuesMatrixForYear(
         periodStatus: calc.status,
         category: calc.category,
         expectedAmount: calc.amount,
-        paidAmount: payment?.amount ?? 0,
-        paidDate: payment?.paid_date ?? null,
-        paymentId: payment?.id ?? null,
+        paidAmount,
+        remainingAmount,
+        paidDate: latestPayment?.paid_date ?? null,
+        paymentId: latestPayment?.id ?? null,
         state,
       };
     });

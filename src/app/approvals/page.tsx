@@ -14,9 +14,9 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthContext";
-import { REQUEST_STATUS_LABELS, REQUEST_TYPE_LABELS } from "@/lib/constants";
+import { REFUND_METHOD_LABELS, REQUEST_STATUS_LABELS, REQUEST_TYPE_LABELS } from "@/lib/constants";
 import { formatYen } from "@/lib/domain/fiscal";
-import type { Category, Fund, RequestStatus, RequestType } from "@/lib/types";
+import type { Category, Fund, RefundMethod, RequestStatus, RequestType } from "@/lib/types";
 
 interface EnrichedRequest {
   id: string;
@@ -24,6 +24,7 @@ interface EnrichedRequest {
   applicant_id: string;
   applicant_name: string;
   applicant_part: string;
+  applicant_bank_account_info?: string | null;
   occurred_date: string;
   fiscal_year: number;
   amount: number;
@@ -33,6 +34,10 @@ interface EnrichedRequest {
   fund_id: string;
   fund_name: string;
   target_months: string[];
+  include_entrance_fee?: boolean;
+  entrance_fee_amount?: number;
+  preferred_refund_method?: RefundMethod | null;
+  bank_account_info?: string | null;
   counterparty: string;
   description: string;
   status: RequestStatus;
@@ -43,6 +48,17 @@ interface EnrichedRequest {
   is_self_approval: boolean;
   attachments: Array<{ id: string; file_name: string; mime_type: string; signed_url: string }>;
   duplicate_paid_months: string[];
+  dues_allocation_preview?: {
+    entranceAmount: number;
+    duesAmount: number;
+    allocations: Array<{
+      month: string;
+      fiscal_year: number;
+      amount: number;
+      status: "在団" | "休団" | null;
+      becomesFullyPaid: boolean;
+    }>;
+  } | null;
   amount_mismatch: boolean;
 }
 
@@ -393,12 +409,60 @@ export default function ApprovalsPage() {
                 </div>
               )}
 
-              {/* 内容・対象月 */}
-              <div className="rounded-xl bg-slate-50 p-3 text-xs space-y-1">
+              {/* 内容・対象月・充当内訳・返金希望 */}
+              <div className="rounded-xl bg-slate-50 p-3 text-xs space-y-1.5">
                 {selected.target_months.length > 0 && (
                   <div>
                     <span className="font-semibold text-slate-500">対象月: </span>
                     <span className="font-bold text-slate-800">{selected.target_months.join(" / ")}</span>
+                  </div>
+                )}
+                {selected.include_entrance_fee && (
+                  <div className="rounded-lg border border-[#f2ada6] bg-[#fff0ee] px-2.5 py-1.5 text-[11px] font-semibold text-[#4a1d1f]">
+                    入団費（{formatYen(selected.entrance_fee_amount ?? 1000)}）同時申請あり：承認時、帳簿は「入団金」と「団費」の2取引に分けて記録されます
+                  </div>
+                )}
+                {selected.dues_allocation_preview && selected.status === "pending" && (
+                  <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-2">
+                    <div className="mb-1 text-[11px] font-bold text-slate-700">
+                      承認時の充当予定（最も古い未納月から順に充当）
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {selected.dues_allocation_preview.entranceAmount > 0 && (
+                        <span className="rounded bg-[#fff0ee] px-2 py-0.5 text-[11px] font-semibold text-[#4a1d1f]">
+                          入団金: {formatYen(selected.dues_allocation_preview.entranceAmount)}
+                        </span>
+                      )}
+                      {selected.dues_allocation_preview.allocations.map((a) => (
+                        <span
+                          key={a.month}
+                          className={`rounded px-2 py-0.5 text-[11px] font-semibold ${
+                            a.becomesFullyPaid
+                              ? "bg-emerald-50 text-emerald-800"
+                              : "bg-amber-50 text-amber-900"
+                          }`}
+                        >
+                          {a.month}: {formatYen(a.amount)}
+                          {a.becomesFullyPaid ? "（支払済）" : "（一部充当・未納継続）"}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {selected.preferred_refund_method && (
+                  <div>
+                    <span className="font-semibold text-slate-500">希望返金方法: </span>
+                    <span className="rounded bg-white px-2 py-0.5 font-bold text-slate-800 border border-slate-200">
+                      {selected.preferred_refund_method === "bank_transfer" ? "振込（手数料申請者負担）" : REFUND_METHOD_LABELS[selected.preferred_refund_method]}
+                    </span>
+                  </div>
+                )}
+                {selected.preferred_refund_method === "bank_transfer" && (
+                  <div className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                    <span className="font-semibold text-slate-500">振込先口座: </span>
+                    <span className="whitespace-pre-wrap font-mono text-slate-800">
+                      {selected.bank_account_info || selected.applicant_bank_account_info || "（未登録）"}
+                    </span>
                   </div>
                 )}
                 <div>

@@ -49,18 +49,23 @@ export async function GET(req: Request) {
 
     const catMap = new Map(db.categories.map((c) => [c.id, c]));
     const fundMap = new Map(db.funds.map((f) => [f.id, f.name]));
-    const memberMap = new Map(db.members.map((m) => [m.id, m.name]));
+    const memberMap = new Map(db.members.map((m) => [m.id, m]));
+    const requestMap = new Map(db.requests.map((r) => [r.id, r]));
 
     const enriched = txs
       .sort((a, b) => b.transaction_date.localeCompare(a.transaction_date))
       .map((t) => {
         const cat = catMap.get(t.category_id);
         const parent = cat?.parent_id ? catMap.get(cat.parent_id) : null;
+        const member = t.member_id ? memberMap.get(t.member_id) ?? null : null;
+        const linkedReq = t.request_id ? requestMap.get(t.request_id) ?? null : null;
         return {
           ...t,
           category_name: parent ? `${parent.name} / ${cat?.name ?? ""}` : cat?.name ?? "-",
           fund_name: fundMap.get(t.fund_id) ?? "-",
-          member_name: t.member_id ? memberMap.get(t.member_id) ?? null : null,
+          member_name: member?.name ?? null,
+          preferred_refund_method: linkedReq?.preferred_refund_method ?? t.refund_method ?? null,
+          applicant_bank_account_info: member?.bank_account_info ?? linkedReq?.bank_account_info ?? null,
         };
       });
 

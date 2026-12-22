@@ -3,7 +3,8 @@ import { handleApiError } from "@/lib/api-helpers";
 import { requireSession } from "@/lib/auth/session";
 import { getDataStore } from "@/lib/db/repository";
 import { notifyApproversOfNewRequest } from "@/lib/email";
-import type { RequestType } from "@/lib/types";
+import { allocateDuesWaterfall, calculateExpectedMonthDues, getPaidAmountByMonth } from "@/lib/domain/dues";
+import type { RefundMethod, RequestType } from "@/lib/types";
 
 export async function GET(req: Request) {
   try {
@@ -28,6 +29,7 @@ export async function GET(req: Request) {
     const memberMap = new Map(db.members.map((m) => [m.id, m]));
     const catMap = new Map(db.categories.map((c) => [c.id, c]));
     const fundMap = new Map(db.funds.map((f) => [f.id, f]));
+    const feeMap = new Map(db.fee_plans.map((fp) => [fp.fiscal_year, fp]));
 
     const enriched = await Promise.all(
       items.map(async (r) => {
@@ -44,29 +46,53 @@ export async function GET(req: Request) {
           }))
         );
 
-        // 団費申請の場合、納入済み月重複チェック警告を付与
+        const applicantPeriods = db.member_periods.filter((p) => p.member_id === r.applicant_id);
+        const paidByMonth = getPaidAmountByMonth(db.dues_payments, r.applicant_id);
+
+        // 団費申請の場合、完済済み月との重複チェック警告と充当プレビューを付与
         const duplicatePaidMonths =
-          r.request_type === "dues_payment"
-            ? r.target_months.filter((m) =>
-                db.dues_payments.some(
-                  (dp) =>
-                    !dp.cancelled_at &&
-                    !dp.is_entrance_fee &&
-                    dp.member_id === r.applicant_id &&
-                    dp.target_month === m
-                )
-              )
+          r.request_type === "dues_payment" && applicant
+            ? r.target_months.filter((m) => {
+                const expected = calculateExpectedMonthDues(applicant, applicantPeriods, feeMap, m);
+                const paid = paidByMonth.get(m) ?? 0;
+                return expected.applicable && expected.amount > 0 && paid >= expected.amount;
+              })
             : [];
+
+        let duesAllocationPreview = null;
+        if (r.request_type === "dues_payment" && r.status === "pending" && applicant) {
+          const entPortion = r.include_entrance_fee
+            ? Math.min(r.amount, Math.max(0, r.entrance_fee_amount ?? 0))
+            : 0;
+          const duesPortion = Math.max(0, r.amount - entPortion);
+          duesAllocationPreview = {
+            entranceAmount: entPortion,
+            duesAmount: duesPortion,
+            allocations:
+              duesPortion > 0
+                ? allocateDuesWaterfall({
+                    member: applicant,
+                    periods: applicantPeriods,
+                    feePlansByYear: feeMap,
+                    existingPayments: db.dues_payments,
+                    targetMonths: r.target_months,
+                    paymentAmount: duesPortion,
+                  })
+                : [],
+          };
+        }
 
         return {
           ...r,
           applicant_name: applicant?.name ?? "不明",
           applicant_part: applicant?.part ?? "",
+          applicant_bank_account_info: applicant?.bank_account_info ?? r.bank_account_info ?? null,
           approver_name: approver?.name ?? null,
           category_name: parentCat ? `${parentCat.name} / ${cat?.name ?? ""}` : cat?.name ?? "-",
           fund_name: fund?.name ?? "-",
           attachments: attachmentsWithUrl,
           duplicate_paid_months: duplicatePaidMonths,
+          dues_allocation_preview: duesAllocationPreview,
           amount_mismatch:
             r.expected_amount !== null &&
             r.expected_amount !== undefined &&
@@ -100,6 +126,9 @@ export async function POST(req: Request) {
       category_id?: string | null;
       fund_id?: string | null;
       target_months?: string[];
+      include_entrance_fee?: boolean;
+      preferred_refund_method?: RefundMethod | null;
+      bank_account_info?: string | null;
       counterparty?: string;
       description?: string;
       resubmit_from_id?: string;
@@ -115,6 +144,7 @@ export async function POST(req: Request) {
       } catch {
         parsedMonths = rawMonths ? rawMonths.split(",").filter(Boolean) : [];
       }
+      const rawRefundMethod = formData.get("preferred_refund_method")?.toString() || "";
       payload = {
         request_type: formData.get("request_type")?.toString() as RequestType,
         occurred_date: formData.get("occurred_date")?.toString() || "",
@@ -122,6 +152,12 @@ export async function POST(req: Request) {
         category_id: formData.get("category_id")?.toString() || null,
         fund_id: formData.get("fund_id")?.toString() || null,
         target_months: parsedMonths,
+        include_entrance_fee: formData.get("include_entrance_fee")?.toString() === "true",
+        preferred_refund_method:
+          rawRefundMethod === "bank_transfer" || rawRefundMethod === "cash"
+            ? rawRefundMethod
+            : null,
+        bank_account_info: formData.get("bank_account_info")?.toString() || null,
         counterparty: formData.get("counterparty")?.toString() || "",
         description: formData.get("description")?.toString() || "",
         resubmit_from_id: formData.get("resubmit_from_id")?.toString() || undefined,

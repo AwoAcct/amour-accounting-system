@@ -1,5 +1,12 @@
 import crypto from "crypto";
-import { buildDuesMatrixForYear, calculateTotalExpectedDues } from "../domain/dues";
+import {
+  allocateDuesWaterfall,
+  buildDuesMatrixForYear,
+  calculateExpectedMonthDues,
+  calculateTotalExpectedDues,
+  DEFAULT_FEE_PLAN,
+  getPaidAmountByMonth,
+} from "../domain/dues";
 import { computeFundBalancesForYear } from "../domain/financials";
 import { computeNextMonth, getFiscalYearFromDate, getMonthFromDate } from "../domain/fiscal";
 import { isPermissionLocked, validateMinimumAuthorities } from "../domain/permissions";
@@ -335,6 +342,26 @@ export class DataRepository {
         null,
         { changed: true }
       );
+    }
+  }
+
+  async updateOwnBankAccountInfo(memberId: string, bankAccountInfo: string | null): Promise<void> {
+    const trimmed = bankAccountInfo?.trim() || null;
+    const now = new Date().toISOString();
+    if (this.mode === "local") {
+      mutateLocalDb((db) => {
+        const m = db.members.find((x) => x.id === memberId);
+        if (!m) throw new Error("団員が見つかりません");
+        m.bank_account_info = trimmed;
+        m.updated_at = now;
+      });
+    } else {
+      const admin = getSupabaseAdmin();
+      const { error } = await admin
+        .from("members")
+        .update({ bank_account_info: trimmed, updated_at: now })
+        .eq("id", memberId);
+      if (error) throw new Error(error.message);
     }
   }
 
@@ -1201,6 +1228,9 @@ export class DataRepository {
       category_id?: string | null;
       fund_id?: string | null;
       target_months?: string[];
+      include_entrance_fee?: boolean;
+      preferred_refund_method?: RefundMethod | null;
+      bank_account_info?: string | null;
       counterparty?: string;
       description?: string;
       resubmit_from_id?: string;
@@ -1232,35 +1262,56 @@ export class DataRepository {
     let categoryId = input.category_id ?? null;
     let expectedAmount: number | null = null;
     const targetMonths = (input.target_months ?? []).filter((m) => /^\d{4}-\d{2}$/.test(m)).sort();
+    let includeEntranceFee = false;
+    let entranceFeeAmount = 0;
 
     if (input.request_type === "dues_payment") {
-      if (targetMonths.length === 0) {
+      includeEntranceFee = Boolean(input.include_entrance_fee);
+      if (targetMonths.length === 0 && !includeEntranceFee) {
         throw new Error("団費の対象月を1つ以上選択してください");
       }
       const duesCat = db.categories.find((c) => c.system_key === "dues" && c.fund_id === fundId);
       categoryId = duesCat?.id ?? categoryId;
       const memberPeriods = db.member_periods.filter((p) => p.member_id === actor.id);
       const feeMap = new Map(db.fee_plans.map((fp) => [fp.fiscal_year, fp]));
-      expectedAmount = calculateTotalExpectedDues(applicant, memberPeriods, feeMap, targetMonths).total;
+      const paidByMonth = getPaidAmountByMonth(db.dues_payments, actor.id);
 
-      // すでに納入済みの月が含まれていないか事前警告チェック
-      const alreadyPaid = targetMonths.filter((m) =>
-        db.dues_payments.some(
-          (dp) =>
-            !dp.cancelled_at &&
-            !dp.is_entrance_fee &&
-            dp.member_id === actor.id &&
-            dp.target_month === m
-        )
-      );
-      if (alreadyPaid.length > 0) {
-        throw new Error(`対象月（${alreadyPaid.join(", ")}）はすでに納入済みです`);
+      // すでに完済済みの月が含まれていないかチェック（一部納入月は追加充当できるため許可）
+      const alreadyFullyPaid = targetMonths.filter((m) => {
+        const expected = calculateExpectedMonthDues(applicant, memberPeriods, feeMap, m);
+        const paid = paidByMonth.get(m) ?? 0;
+        return expected.applicable && expected.amount > 0 && paid >= expected.amount;
+      });
+      if (alreadyFullyPaid.length > 0) {
+        throw new Error(`対象月（${alreadyFullyPaid.join(", ")}）はすでに納入済みです`);
       }
+
+      const monthRemainingTotal = targetMonths.reduce((sum, m) => {
+        const expected = calculateExpectedMonthDues(applicant, memberPeriods, feeMap, m);
+        const paid = paidByMonth.get(m) ?? 0;
+        return sum + (expected.applicable ? Math.max(0, expected.amount - paid) : 0);
+      }, 0);
+
+      if (includeEntranceFee) {
+        const alreadyEntPaid = db.dues_payments.some(
+          (dp) => !dp.cancelled_at && dp.is_entrance_fee && dp.member_id === actor.id
+        );
+        if (alreadyEntPaid) {
+          throw new Error("入団費はすでに納入済みです");
+        }
+        if (applicant.dues_exempt || applicant.entrance_fee_exempt) {
+          throw new Error("入団費は免除対象に設定されているため同時申請は不要です");
+        }
+        const plan = db.fee_plans.find((fp) => fp.fiscal_year === fy);
+        entranceFeeAmount = plan?.entrance_fee ?? DEFAULT_FEE_PLAN.entrance_fee;
+      }
+
+      expectedAmount = monthRemainingTotal + entranceFeeAmount;
     } else if (input.request_type === "entrance_fee") {
       const entCat = db.categories.find((c) => c.system_key === "entrance_fee" && c.fund_id === fundId);
       categoryId = entCat?.id ?? categoryId;
       const plan = db.fee_plans.find((fp) => fp.fiscal_year === fy);
-      expectedAmount = plan?.entrance_fee ?? 1000;
+      expectedAmount = plan?.entrance_fee ?? DEFAULT_FEE_PLAN.entrance_fee;
       const alreadyPaid = db.dues_payments.some(
         (dp) => !dp.cancelled_at && dp.is_entrance_fee && dp.member_id === actor.id
       );
@@ -1281,6 +1332,19 @@ export class DataRepository {
       throw new Error("カテゴリを選択してください");
     }
 
+    const isRefundableType =
+      input.request_type === "reimbursement" || input.request_type === "transport_fee";
+    const preferredRefundMethod: RefundMethod | null = isRefundableType
+      ? input.preferred_refund_method === "bank_transfer" || input.preferred_refund_method === "cash"
+        ? input.preferred_refund_method
+        : "cash"
+      : null;
+    const submittedBankInfo = input.bank_account_info?.trim() || null;
+    const effectiveBankInfo =
+      isRefundableType && preferredRefundMethod === "bank_transfer"
+        ? submittedBankInfo || applicant.bank_account_info || null
+        : null;
+
     const now = new Date().toISOString();
     const requestId = crypto.randomUUID();
     const newRequest: AccountingRequest = {
@@ -1294,6 +1358,10 @@ export class DataRepository {
       category_id: categoryId,
       fund_id: fundId,
       target_months: targetMonths,
+      include_entrance_fee: includeEntranceFee,
+      entrance_fee_amount: entranceFeeAmount,
+      preferred_refund_method: preferredRefundMethod,
+      bank_account_info: effectiveBankInfo,
       counterparty: (input.counterparty ?? "").trim() || applicant.name,
       description: (input.description ?? "").trim(),
       status: "pending",
@@ -1342,11 +1410,21 @@ export class DataRepository {
       mutateLocalDb((state) => {
         state.requests.unshift(newRequest);
         state.attachments.push(...newAttachments);
+        // 振込口座情報が入力された場合は団員アカウントにも紐付けて保存
+        if (submittedBankInfo && isRefundableType && preferredRefundMethod === "bank_transfer") {
+          const m = state.members.find((x) => x.id === actor.id);
+          if (m) {
+            m.bank_account_info = submittedBankInfo;
+            m.updated_at = now;
+          }
+        }
         addAuditLogToState(state, actor, "request.create", "request", requestId, null, {
           request_type: newRequest.request_type,
           amount: newRequest.amount,
           occurred_date: newRequest.occurred_date,
           target_months: newRequest.target_months,
+          include_entrance_fee: newRequest.include_entrance_fee,
+          preferred_refund_method: newRequest.preferred_refund_method,
           resubmit_from_id: input.resubmit_from_id ?? null,
         });
       });
@@ -1358,10 +1436,18 @@ export class DataRepository {
         const { error: attErr } = await admin.from("attachments").insert(newAttachments);
         if (attErr) throw new Error(attErr.message);
       }
+      if (submittedBankInfo && isRefundableType && preferredRefundMethod === "bank_transfer") {
+        await admin
+          .from("members")
+          .update({ bank_account_info: submittedBankInfo, updated_at: now })
+          .eq("id", actor.id);
+      }
       await insertSupabaseAuditLog(actor, "request.create", "request", requestId, null, {
         request_type: newRequest.request_type,
         amount: newRequest.amount,
         occurred_date: newRequest.occurred_date,
+        include_entrance_fee: newRequest.include_entrance_fee,
+        preferred_refund_method: newRequest.preferred_refund_method,
       });
     }
 
@@ -1385,6 +1471,41 @@ export class DataRepository {
     }
 
     if (this.mode === "supabase") {
+      const db = await this.getFullSnapshot();
+      const req = db.requests.find((r) => r.id === requestId);
+      if (!req) throw new Error("申請が見つかりません");
+
+      const finalAmount = input.amount !== undefined ? Math.round(input.amount) : req.amount;
+      let duesAllocations: Array<{ month: string; fiscal_year: number; amount: number }> | null = null;
+      let entranceAmount: number | null = null;
+
+      if (req.request_type === "dues_payment") {
+        const applicant = db.members.find((m) => m.id === req.applicant_id);
+        const entPortion = req.include_entrance_fee
+          ? Math.min(finalAmount, Math.max(0, req.entrance_fee_amount ?? 0))
+          : 0;
+        const duesPortion = Math.max(0, finalAmount - entPortion);
+        entranceAmount = entPortion;
+
+        if (duesPortion > 0 && applicant) {
+          const memberPeriods = db.member_periods.filter((p) => p.member_id === req.applicant_id);
+          const feeMap = new Map(db.fee_plans.map((fp) => [fp.fiscal_year, fp]));
+          const allocated = allocateDuesWaterfall({
+            member: applicant,
+            periods: memberPeriods,
+            feePlansByYear: feeMap,
+            existingPayments: db.dues_payments,
+            targetMonths: req.target_months,
+            paymentAmount: duesPortion,
+          });
+          duesAllocations = allocated.map((a) => ({
+            month: a.month,
+            fiscal_year: a.fiscal_year,
+            amount: a.amount,
+          }));
+        }
+      }
+
       const admin = getSupabaseAdmin();
       const { data, error } = await admin.rpc("approve_request", {
         p_request_id: requestId,
@@ -1395,6 +1516,8 @@ export class DataRepository {
         p_override_category_id: input.category_id ?? null,
         p_override_fund_id: input.fund_id ?? null,
         p_comment: input.comment ?? null,
+        p_dues_allocations: duesAllocations,
+        p_entrance_amount: entranceAmount,
       });
       if (error) throw new Error(error.message);
       return {
@@ -1426,6 +1549,7 @@ export class DataRepository {
 
       let txType: TransactionType = "expense";
       let refundStatus: RefundStatus = "not_needed";
+      let txRefundMethod: RefundMethod | null = null;
 
       if (req.request_type === "dues_payment") {
         txType = "income";
@@ -1448,9 +1572,11 @@ export class DataRepository {
       } else if (req.request_type === "reimbursement") {
         txType = "expense";
         refundStatus = "unrefunded";
+        txRefundMethod = req.preferred_refund_method ?? null;
       } else if (req.request_type === "transport_fee") {
         txType = "expense";
         refundStatus = "unrefunded";
+        txRefundMethod = req.preferred_refund_method ?? null;
         if (!finalCategoryId) {
           finalCategoryId =
             db.categories.find((c) => c.name === "運搬代" && c.fund_id === finalFundId)?.id ?? null;
@@ -1462,22 +1588,10 @@ export class DataRepository {
 
       if (!finalCategoryId) throw new Error("カテゴリが指定されていません");
 
-      // Duplicate check BEFORE mutating anything (ensures atomicity)
-      if (req.request_type === "dues_payment") {
-        if (req.target_months.length === 0) throw new Error("対象月が指定されていません");
-        for (const m of req.target_months) {
-          const dup = db.dues_payments.some(
-            (dp) =>
-              !dp.cancelled_at &&
-              !dp.is_entrance_fee &&
-              dp.member_id === req.applicant_id &&
-              dp.target_month === m
-          );
-          if (dup) {
-            throw new Error(`対象月 ${m} はすでに納入済みです（二重計上防止のため承認を停止しました）`);
-          }
-        }
-      } else if (req.request_type === "entrance_fee") {
+      // Duplicate check for entrance fee BEFORE mutating anything
+      const hasCombinedEntrance =
+        req.request_type === "dues_payment" && Boolean(req.include_entrance_fee) && (req.entrance_fee_amount ?? 0) > 0;
+      if (req.request_type === "entrance_fee" || hasCombinedEntrance) {
         const dup = db.dues_payments.some(
           (dp) => !dp.cancelled_at && dp.is_entrance_fee && dp.member_id === req.applicant_id
         );
@@ -1496,79 +1610,160 @@ export class DataRepository {
         status: req.status,
       };
 
-      const txId = crypto.randomUUID();
-      const tx: Transaction = {
-        id: txId,
-        fiscal_year: finalFy,
-        transaction_date: finalDate,
-        month: finalMonth,
-        type: txType,
-        category_id: finalCategoryId,
-        fund_id: finalFundId,
-        counterparty: req.counterparty,
-        member_id: req.applicant_id,
-        amount: finalAmount,
-        refund_status: refundStatus,
-        refund_date: null,
-        refund_method: null,
-        bank_verified: true,
-        memo: req.description,
-        request_id: req.id,
-        created_by: actor.id,
-        cancelled_at: null,
-        cancelled_by: null,
-        cancel_reason: null,
-        created_at: now,
-        updated_at: now,
-      };
-      db.transactions.unshift(tx);
+      let txId = crypto.randomUUID();
 
-      // Dues / Entrance fee payments
       if (req.request_type === "dues_payment") {
-        const count = req.target_months.length;
-        const applicant = db.members.find((m) => m.id === req.applicant_id);
-        const memberPeriods = db.member_periods.filter((p) => p.member_id === req.applicant_id);
-        const feeMap = new Map(db.fee_plans.map((fp) => [fp.fiscal_year, fp]));
-        const calc = applicant
-          ? calculateTotalExpectedDues(applicant, memberPeriods, feeMap, req.target_months)
-          : null;
+        const entrancePortion = hasCombinedEntrance
+          ? Math.min(finalAmount, Math.max(0, req.entrance_fee_amount ?? 0))
+          : 0;
+        const duesPortion = finalAmount - entrancePortion;
 
-        // 合計が自動計算と一致するなら月別の正確な単価（休団月500円等）を割り当て、違う場合は均等割
-        const exactMatch = calc && calc.total === finalAmount;
-        const basePerMonth = Math.floor(finalAmount / count);
-        const remainder = finalAmount - basePerMonth * count;
-
-        req.target_months.forEach((m, idx) => {
-          const monthFy = getFiscalYearFromDate(`${m}-01`);
-          const monthAmt = exactMatch
-            ? calc!.breakdown[idx].amount
-            : basePerMonth + (idx === count - 1 ? remainder : 0);
+        // 1. 入団金分の取引（入団金カテゴリ）を分けて記帳
+        if (entrancePortion > 0) {
+          const entCatId = db.categories.find(
+            (c) => c.system_key === "entrance_fee" && c.fund_id === finalFundId
+          )?.id;
+          if (!entCatId) throw new Error("入団金カテゴリが見つかりません");
+          const entTxId = crypto.randomUUID();
+          db.transactions.unshift({
+            id: entTxId,
+            fiscal_year: finalFy,
+            transaction_date: finalDate,
+            month: finalMonth,
+            type: "income",
+            category_id: entCatId,
+            fund_id: finalFundId,
+            counterparty: req.counterparty,
+            member_id: req.applicant_id,
+            amount: entrancePortion,
+            refund_status: "not_needed",
+            refund_date: null,
+            refund_method: null,
+            bank_verified: true,
+            memo: req.description
+              ? `入団費（団費と同時申請） / ${req.description}`
+              : "入団費（団費と同時申請）",
+            request_id: req.id,
+            created_by: actor.id,
+            cancelled_at: null,
+            cancelled_by: null,
+            cancel_reason: null,
+            created_at: now,
+            updated_at: now,
+          });
           db.dues_payments.push({
             id: crypto.randomUUID(),
             member_id: req.applicant_id,
-            fiscal_year: monthFy,
-            target_month: m,
-            is_entrance_fee: false,
-            amount: monthAmt,
+            fiscal_year: finalFy,
+            target_month: null,
+            is_entrance_fee: true,
+            amount: entrancePortion,
+            paid_date: finalDate,
+            transaction_id: entTxId,
+            cancelled_at: null,
+            created_at: now,
+          });
+          txId = entTxId;
+        }
+
+        // 2. 団費分の取引（団費カテゴリ）＋部分納入／繰越充当明細を記帳
+        if (duesPortion > 0) {
+          txId = crypto.randomUUID();
+          db.transactions.unshift({
+            id: txId,
+            fiscal_year: finalFy,
+            transaction_date: finalDate,
+            month: finalMonth,
+            type: "income",
+            category_id: finalCategoryId,
+            fund_id: finalFundId,
+            counterparty: req.counterparty,
+            member_id: req.applicant_id,
+            amount: duesPortion,
+            refund_status: "not_needed",
+            refund_date: null,
+            refund_method: null,
+            bank_verified: true,
+            memo: req.description,
+            request_id: req.id,
+            created_by: actor.id,
+            cancelled_at: null,
+            cancelled_by: null,
+            cancel_reason: null,
+            created_at: now,
+            updated_at: now,
+          });
+
+          const applicant = db.members.find((m) => m.id === req.applicant_id);
+          const memberPeriods = db.member_periods.filter((p) => p.member_id === req.applicant_id);
+          const feeMap = new Map(db.fee_plans.map((fp) => [fp.fiscal_year, fp]));
+          const allocations = applicant
+            ? allocateDuesWaterfall({
+                member: applicant,
+                periods: memberPeriods,
+                feePlansByYear: feeMap,
+                existingPayments: db.dues_payments,
+                targetMonths: req.target_months,
+                paymentAmount: duesPortion,
+              })
+            : [];
+
+          for (const alloc of allocations) {
+            db.dues_payments.push({
+              id: crypto.randomUUID(),
+              member_id: req.applicant_id,
+              fiscal_year: alloc.fiscal_year,
+              target_month: alloc.month,
+              is_entrance_fee: false,
+              amount: alloc.amount,
+              paid_date: finalDate,
+              transaction_id: txId,
+              cancelled_at: null,
+              created_at: now,
+            });
+          }
+        }
+      } else {
+        const tx: Transaction = {
+          id: txId,
+          fiscal_year: finalFy,
+          transaction_date: finalDate,
+          month: finalMonth,
+          type: txType,
+          category_id: finalCategoryId,
+          fund_id: finalFundId,
+          counterparty: req.counterparty,
+          member_id: req.applicant_id,
+          amount: finalAmount,
+          refund_status: refundStatus,
+          refund_date: null,
+          refund_method: txRefundMethod,
+          bank_verified: true,
+          memo: req.description,
+          request_id: req.id,
+          created_by: actor.id,
+          cancelled_at: null,
+          cancelled_by: null,
+          cancel_reason: null,
+          created_at: now,
+          updated_at: now,
+        };
+        db.transactions.unshift(tx);
+
+        if (req.request_type === "entrance_fee") {
+          db.dues_payments.push({
+            id: crypto.randomUUID(),
+            member_id: req.applicant_id,
+            fiscal_year: finalFy,
+            target_month: null,
+            is_entrance_fee: true,
+            amount: finalAmount,
             paid_date: finalDate,
             transaction_id: txId,
             cancelled_at: null,
             created_at: now,
           });
-        });
-      } else if (req.request_type === "entrance_fee") {
-        db.dues_payments.push({
-          id: crypto.randomUUID(),
-          member_id: req.applicant_id,
-          fiscal_year: finalFy,
-          target_month: null,
-          is_entrance_fee: true,
-          amount: finalAmount,
-          paid_date: finalDate,
-          transaction_id: txId,
-          cancelled_at: null,
-          created_at: now,
-        });
+        }
       }
 
       // Update request

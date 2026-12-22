@@ -385,7 +385,11 @@ export default function DuesMatrixPage() {
                       return (
                         <td key={cell.month} className={`${rowBorder} ${colBorder} bg-amber-50 px-1 py-2 text-center`}>
                           <div className="text-[10px] font-bold text-amber-800">承認待</div>
-                          <div className="text-[10px] text-amber-700">{cell.expectedAmount.toLocaleString()}</div>
+                          <div className="text-[10px] text-amber-700">
+                            {cell.paidAmount > 0
+                              ? `済${cell.paidAmount.toLocaleString()}/残${cell.remainingAmount.toLocaleString()}`
+                              : cell.expectedAmount.toLocaleString()}
+                          </div>
                         </td>
                       );
                     }
@@ -412,8 +416,14 @@ export default function DuesMatrixPage() {
                           {...clickProps}
                           className={`${rowBorder} ${colBorder} bg-purple-50 px-1 py-2 text-center ${interactiveCls} ${isBusy ? "opacity-50" : ""}`}
                         >
-                          <div className="text-[10px] font-bold text-purple-800">休団</div>
-                          <div className="text-[10px] text-purple-700">{cell.expectedAmount.toLocaleString()}</div>
+                          <div className="text-[10px] font-bold text-purple-800">
+                            {cell.paidAmount > 0 ? "休・一部" : "休団"}
+                          </div>
+                          <div className="text-[10px] text-purple-700">
+                            {cell.paidAmount > 0
+                              ? `済${cell.paidAmount.toLocaleString()}/残${cell.remainingAmount.toLocaleString()}`
+                              : cell.expectedAmount.toLocaleString()}
+                          </div>
                         </td>
                       );
                     }
@@ -423,8 +433,14 @@ export default function DuesMatrixPage() {
                         {...clickProps}
                         className={`${rowBorder} ${colBorder} bg-rose-50 px-1 py-2 text-center ${interactiveCls} ${isBusy ? "opacity-50" : ""}`}
                       >
-                        <div className="text-[10px] font-bold text-rose-700">未納</div>
-                        <div className="text-[10px] text-rose-600">{cell.expectedAmount.toLocaleString()}</div>
+                        <div className="text-[10px] font-bold text-rose-700">
+                          {cell.paidAmount > 0 ? "未納(一部)" : "未納"}
+                        </div>
+                        <div className="text-[10px] text-rose-600">
+                          {cell.paidAmount > 0
+                            ? `済${cell.paidAmount.toLocaleString()}/残${cell.remainingAmount.toLocaleString()}`
+                            : cell.expectedAmount.toLocaleString()}
+                        </div>
                       </td>
                     );
                   })}
