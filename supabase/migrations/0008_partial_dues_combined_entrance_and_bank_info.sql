@@ -226,6 +226,32 @@ BEGIN
           v_alloc_amount := (v_alloc->>'amount')::integer;
           IF v_alloc_amount > 0 THEN
             v_month_fy := COALESCE((v_alloc->>'fiscal_year')::integer, public.get_fiscal_year((v_month_str || '-01')::date));
+            -- 年度をまたぐ余剰充当で翌年度枠が未作成の場合、自動で年度（申請受付: 停止中）と料金設定を作成
+            INSERT INTO public.fiscal_years (year, start_date, end_date, status, accepting_requests)
+            VALUES (
+              v_month_fy,
+              make_date(v_month_fy, 4, 1),
+              make_date(v_month_fy + 1, 3, 31),
+              'open',
+              false
+            )
+            ON CONFLICT (year) DO NOTHING;
+
+            INSERT INTO public.fee_plans (
+              fiscal_year, adult_fee, university_fee, high_school_fee,
+              adult_rental_fee, university_rental_fee, high_school_rental_fee,
+              leave_fee, entrance_fee
+            )
+            SELECT
+              v_month_fy, adult_fee, university_fee, high_school_fee,
+              adult_rental_fee, university_rental_fee, high_school_rental_fee,
+              leave_fee, entrance_fee
+            FROM public.fee_plans
+            WHERE fiscal_year < v_month_fy
+            ORDER BY fiscal_year DESC
+            LIMIT 1
+            ON CONFLICT (fiscal_year) DO NOTHING;
+
             INSERT INTO public.dues_payments (
               member_id, fiscal_year, target_month, is_entrance_fee, amount, paid_date, transaction_id
             ) VALUES (
@@ -244,6 +270,16 @@ BEGIN
         FOREACH v_month_str IN ARRAY v_req.target_months LOOP
           v_idx := v_idx + 1;
           v_month_fy := public.get_fiscal_year((v_month_str || '-01')::date);
+          INSERT INTO public.fiscal_years (year, start_date, end_date, status, accepting_requests)
+          VALUES (
+            v_month_fy,
+            make_date(v_month_fy, 4, 1),
+            make_date(v_month_fy + 1, 3, 31),
+            'open',
+            false
+          )
+          ON CONFLICT (year) DO NOTHING;
+
           INSERT INTO public.dues_payments (
             member_id, fiscal_year, target_month, is_entrance_fee, amount, paid_date, transaction_id
           ) VALUES (

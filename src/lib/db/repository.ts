@@ -1709,6 +1709,35 @@ export class DataRepository {
             : [];
 
           for (const alloc of allocations) {
+            if (!db.fiscal_years.some((fy) => fy.year === alloc.fiscal_year)) {
+              db.fiscal_years.push({
+                year: alloc.fiscal_year,
+                start_date: `${alloc.fiscal_year}-04-01`,
+                end_date: `${alloc.fiscal_year + 1}-03-31`,
+                status: "open",
+                accepting_requests: false,
+                closed_at: null,
+                closed_by: null,
+                created_at: now,
+              });
+            }
+            if (!db.fee_plans.some((fp) => fp.fiscal_year === alloc.fiscal_year)) {
+              const prevPlan = [...db.fee_plans]
+                .filter((fp) => fp.fiscal_year < alloc.fiscal_year)
+                .sort((a, b) => b.fiscal_year - a.fiscal_year)[0];
+              db.fee_plans.push({
+                fiscal_year: alloc.fiscal_year,
+                adult_fee: prevPlan?.adult_fee ?? DEFAULT_FEE_PLAN.adult_fee,
+                university_fee: prevPlan?.university_fee ?? DEFAULT_FEE_PLAN.university_fee,
+                high_school_fee: prevPlan?.high_school_fee ?? DEFAULT_FEE_PLAN.high_school_fee,
+                adult_rental_fee: prevPlan?.adult_rental_fee ?? DEFAULT_FEE_PLAN.adult_rental_fee,
+                university_rental_fee: prevPlan?.university_rental_fee ?? DEFAULT_FEE_PLAN.university_rental_fee,
+                high_school_rental_fee: prevPlan?.high_school_rental_fee ?? DEFAULT_FEE_PLAN.high_school_rental_fee,
+                leave_fee: prevPlan?.leave_fee ?? DEFAULT_FEE_PLAN.leave_fee,
+                entrance_fee: prevPlan?.entrance_fee ?? DEFAULT_FEE_PLAN.entrance_fee,
+                updated_at: now,
+              });
+            }
             db.dues_payments.push({
               id: crypto.randomUUID(),
               member_id: req.applicant_id,
