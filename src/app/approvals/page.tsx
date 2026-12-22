@@ -419,7 +419,7 @@ export default function ApprovalsPage() {
                 )}
                 {selected.include_entrance_fee && (
                   <div className="rounded-lg border border-[#f2ada6] bg-[#fff0ee] px-2.5 py-1.5 text-[11px] font-semibold text-[#4a1d1f]">
-                    入団費（{formatYen(selected.entrance_fee_amount ?? 1000)}）同時申請あり：承認時、帳簿は「入団金」と「団費」の2取引に分けて記録されます
+                    入団費（{formatYen(selected.entrance_fee_amount ?? 1000)}）同時申請あり
                   </div>
                 )}
                 {selected.dues_allocation_preview && selected.status === "pending" && (

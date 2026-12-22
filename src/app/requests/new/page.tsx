@@ -469,9 +469,6 @@ function RequestFormInner() {
                     <span className="font-bold text-[#4a1d1f]">
                       入団費（{formatYen(duesCalc.entranceFeeAmount ?? 1000)}）も同時に申請する
                     </span>
-                    <span className="ml-1.5 text-[11px] text-slate-500">
-                      ※ 帳簿には「入団金」と「団費」に分けて記録されます
-                    </span>
                   </div>
                 </label>
               )}
